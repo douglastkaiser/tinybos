@@ -20,6 +20,8 @@ In **Cloudflare → Workers & Pages → Create application → Pages → Connect
 
 Use build image v3. Corepack reads the pinned pnpm version when it executes the build command. Enable automatic production deployments and set **Preview branch** to **All non-production branches** under the project's build settings. Pushing a pull request branch then creates its own Pages preview and places the deploy status/URL on the GitHub commit or pull request. GitHub Actions independently runs the tests against a locally served production build. Branches introduced before the Git integration is connected may need another push to trigger a preview.
 
+If the first Pages Git build fails during checkout, check whether the log reports an object format mismatch. TinyBOS uses Git SHA-256. GitHub Actions selects that format explicitly. If the Pages integration cannot fetch it, the same `apps/web/dist` output can be uploaded through the Pages Direct Upload workflow while Git integration compatibility is resolved. Production and PR deploys through Git integration require the initial checkout to pass.
+
 Before attaching the domain, open the project’s `*.pages.dev` deployment on a WebGL-enabled browser. Verify the prototype loads, the scene can be moved, demo aircraft can be selected, and `/favicon.svg` and `/social.jpg` return successfully. Verify `/?quality=low` and a pull request preview as well. The preview is public by default. If private access is required, configure Cloudflare Access for the preview deployments before sharing them.
 
 ## Connect the Namecheap domain
