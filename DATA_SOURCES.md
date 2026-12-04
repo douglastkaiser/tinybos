@@ -29,11 +29,13 @@ At one poll per 5 s, one poller uses 17,280 requests/day or 518,400 over 30 days
 
 ### Aircraft payload excerpts
 
-`GET https://api.adsb.lol/v2/point/42.364/-71.006/10` (latitude, longitude, NM radius). The abbreviated readsb-style payload describes a surface track. `seen_pos` is position age in seconds. `seen` is message age and cannot substitute for it. `gs` is in knots and track is in true degrees. Check actual time units per envelope and endpoint.
+`GET https://api.adsb.lol/v2/point/42.364/-71.006/10` (latitude, longitude, NM radius). The abbreviated readsb-style payload describes a surface track. `seen_pos` is position age in seconds. `seen` is message age and cannot substitute for it. `gs` is in knots and track is in true degrees. The [v2 OpenAPI response schema](https://api.adsb.lol/api/openapi.json) defines the envelope `now` as the generation time in Unix milliseconds. It documents an optional `x-api-key` request header. M2A uses original records in that shape and requires an approved credential before the transport can be wired into the runtime.
 
 ```json
-{"ac":[{"hex":"a00001","flight":"DEMO001 ","lat":42.3641,"lon":-71.0092,"alt_baro":"ground","gs":14.0,"track":138.0,"seen":0.6,"seen_pos":1.4,"type":"adsb_icao"}]}
+{"now":1796396404000,"ac":[{"hex":"a00001","flight":"DEMO001 ","lat":42.3641,"lon":-71.0092,"alt_baro":"ground","gs":14.0,"track":138.0,"seen":0.6,"seen_pos":1.4,"type":"adsb_icao"}]}
 ```
+
+The M2A fixture set uses synthetic track IDs, positions and callsigns. The integration has not requested or retained upstream aircraft observations. Approval is pending for the public hostname and display, including anonymous normalized JSON delivery, caching, attribution, ODbL obligations and an access plan with sustainable quotas. Boston surface and airborne coverage remain unmeasured. Record provider authorization and review the [roadmap coverage protocol](ROADMAP.md) before public enablement.
 
 OpenSky sample request `/api/states/all?lamin=42.25&lamax=42.49&lomin=-71.19&lomax=-70.83`. The shortened row begins with the ICAO24, callsign, origin country, time_position, last_contact, longitude, latitude, barometric altitude, on_ground, velocity, true track and vertical rate. Parse using schema field indices and allow nulls. Omitted trailing fields in this excerpt must be handled according to the documented schema.
 

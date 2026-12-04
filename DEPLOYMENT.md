@@ -1,32 +1,10 @@
 # Deploy TinyBOS to Cloudflare Pages
 
-TinyBOS is a static Vite site. Its build uses the committed FAA and OpenStreetMap extracts to compile both scene quality tiers with Node. The build and runtime need no GDAL, geographic source downloads, credentials, Functions or application backend.
-
-## Git integration
-
-In **Cloudflare → Workers & Pages → Create application → Pages → Connect to Git**, authorize the Cloudflare GitHub app for only `douglastkaiser/tinybos` and choose that repository.
-
-| Pages setting | Value |
-| --- | --- |
-| Project name | `tinybos`, or the available name you choose |
-| Framework preset | None |
-| Production branch | `main` |
-| Root directory | Repository root |
-| Build command | `corepack pnpm install --frozen-lockfile && corepack pnpm build` |
-| Build output directory | `apps/web/dist` |
-| Environment variable in Production **and** Preview | `SKIP_DEPENDENCY_INSTALL=true` |
-| Node | `24.22.3` through the committed `.node-version` |
-| Package manager | `pnpm@11.25.0` through the root `package.json` |
-
-Use build image v3. Corepack reads the pinned pnpm version when it executes the build command. Enable automatic production deployments and set **Preview branch** to **All non-production branches** under the project's build settings. Pushing a pull request branch then creates its own Pages preview and places the deploy status/URL on the GitHub commit or pull request. GitHub Actions independently runs the tests against a locally served production build. Branches introduced before the Git integration is connected may need another push to trigger a preview.
-
-If the first Pages Git build fails during checkout, check whether the log reports an object format mismatch. TinyBOS uses Git SHA-256. GitHub Actions selects that format explicitly. If the Pages integration cannot fetch it, the same `apps/web/dist` output can be uploaded through the Pages Direct Upload workflow while Git integration compatibility is resolved. Production and PR deploys through Git integration require the initial checkout to pass.
-
-Before attaching the domain, open the project’s `*.pages.dev` deployment on a WebGL-enabled browser. Verify the prototype loads, the scene can be moved, demo aircraft can be selected, and `/favicon.svg` and `/social.jpg` return successfully. Verify `/?quality=low` and a pull request preview as well. The preview is public by default. If private access is required, configure Cloudflare Access for the preview deployments before sharing them.
+Production at tinybos.com serves a static Vite build in Demo mode. Its build uses the committed FAA and OpenStreetMap extracts to compile both scene quality tiers with Node. The build and runtime need no GDAL, geographic source downloads, credentials, Functions or application backend.
 
 ## Direct Upload from GitHub Actions
 
-TinyBOS uses Git SHA-256. If native Pages checkout fails to fetch its commit, leave the Git connection in place and disable production and preview builds under Pages branch control after verifying the Actions deployment. The existing TinyBOS checks workflow uploads the verified static output to the same Pages project through Wrangler. Set the TinyBOS repository Actions variable `CLOUDFLARE_ACCOUNT_ID` and the Actions secret `CLOUDFLARE_API_TOKEN`. Limit the token to **Account → Cloudflare Pages → Edit** for the hosting account.
+The active deployment path uses Wrangler Direct Upload through the TinyBOS checks workflow. Keep native Pages builds disabled under Pages branch control. GitHub Actions checks out the SHA-256 repository and uploads the verified `apps/web/dist` to Pages. Set the TinyBOS repository Actions variable `CLOUDFLARE_ACCOUNT_ID` and the Actions secret `CLOUDFLARE_API_TOKEN`. Limit the token to **Account → Cloudflare Pages → Edit** for the hosting account.
 
 A successful run on `main` uploads to the production branch. A successful same-repository PR run uploads to `pr-<number>` and includes the deployment URL in its Actions summary. Fork PRs run the checks without receiving deployment credentials. The workflow can also be dispatched from `main` for a production rebuild. Apply the preview and production `pages.dev` Access policies before enabling uploads.
 
@@ -41,3 +19,50 @@ A successful run on `main` uploads to the production branch. A successful same-r
 [Pages build image](https://developers.cloudflare.com/pages/configuration/build-image/) · [Git integration](https://developers.cloudflare.com/pages/configuration/git-integration/) · [Custom domains](https://developers.cloudflare.com/pages/configuration/custom-domains/)
 
 To roll back, promote a previous production deployment from the Pages **Deployments** tab. The static assets for each version are content hashed and published with their matching HTML.
+
+## M2A aircraft replay and hosting
+
+The default Vite build is the standalone Demo deployment. **About this model** shows the shortened build commit, and `/version.json` returns the full Git commit. CI reports the Actions checkout SHA, including the tested merge commit on a PR. Local builds report the checkout's HEAD. Commit local changes before building a traceable artifact.
+
+### Run the fixture preview
+
+Install with `pnpm install --frozen-lockfile`. Use two terminals from the repo root.
+
+```sh
+AIRCRAFT_PROVIDER=fixture pnpm api
+```
+
+```sh
+pnpm build:replay
+TINYBOS_API_PROXY=http://127.0.0.1:8787 pnpm preview --outDir dist-replay --port 4174 --strictPort
+```
+
+Open http://localhost:4174. The Fastify server periodically exercises delayed responses and recovery. `pnpm test:replay` starts both services for Chromium, drives network interruption and recovery, and verifies a 120-aircraft scene. Its output goes to `dist-replay`. Pages uploads `dist` with the standalone demo.
+
+| Backend variable | Default | Purpose |
+| --- | --- | --- |
+| `AIRCRAFT_PROVIDER` | `off` | `off` clears traffic and prevents polling. `fixture` enables the original replay. |
+| `AIRCRAFT_POLL_MS` | `4000` | Base ingestion interval in milliseconds. |
+| `AIRCRAFT_TIMEOUT_MS` | `3000` | Deadline per upstream attempt. |
+| `AIRCRAFT_DAILY_QUOTA` | `25000` | Maximum polls and retries per rolling 24 hours in the process. |
+| `AIRCRAFT_RETRY_LIMIT` | `2` | Fast retries before recovery probes slow to at least once per minute. |
+| `HOST` / `PORT` | `127.0.0.1` / `8787` | Bind address and listen port. |
+
+### Proposed first pilot
+
+Run one Render Starter Node service with Node from `.node-version`, `pnpm install --frozen-lockfile` from the repository root, and `HOST=0.0.0.0 pnpm api` as the start command. Render supplies `PORT`. Run the origin behind a dedicated TLS proxy. A small Cloudflare Worker can route the read-only `/api/v1/state` and `/api/v1/health` paths on the TinyBOS hostname to the origin. Cache successful state responses for at most two seconds and preserve the ETag. Restrict external access to health if operator-only visibility is required. Keep Pages in Demo until public display and Boston coverage pass. The M2A runtime supports off and fixture modes. A later authorized rollout must bind the plan's key as a server secret, persist its quota across deployments, verify caching rights, and confirm the kill switch clears both origin and edge state. [Render pricing](https://render.com/pricing) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
+
+A Pages Function or stateless Worker alone lacks a shared sub-minute poller. Worker Cron has minute granularity. A Worker with one SQLite Durable Object can centralize polling with alarms and persist quota without an always-on server. Edge-cache delivery separately to avoid one Durable Object invocation per viewer request. At one alarm per six seconds, a 30-day month has 432,000 alarms, within the paid allowance of one million object requests. Verify actual execution duration and storage usage before selecting it. [Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/) · [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
+### Monthly planning estimates
+
+Assume 30 days, five-second client polling, continuous average visible viewers, and 4 kB gzip per changed payload. The 120-track test fixture is under 4 kB gzip. The table assumes every response changes and omits headers. Conditional responses, edge caching and hidden tabs can lower transfer. Origin-only cost uses Render Starter at $7/month with 5 GB included and $0.15/GB after that. The edge proxy column estimates Workers Paid request charges using $5/month, 10 million included requests and $0.30 per additional million. Add the measured Render origin bill to the proxy estimate. Figures exclude CPU overages, taxes, observability and provider fees.
+
+| Average visible viewers | GETs per month | Payload transfer | Render without edge cache | Workers Paid proxy requests |
+| ---: | ---: | ---: | ---: | ---: |
+| 0, static Demo | 0 | 0 | No API service | No proxy |
+| 10 | 5.18 million | 20.7 GB | $9.36 | $5.00 |
+| 100 | 51.84 million | 207.4 GB | $37.35 | $17.55 |
+| 1,000 | 518.40 million | 2.07 TB | $317.29 | $157.52 |
+
+An edge location refreshing one 4 kB object every two seconds would transfer about 5.2 GB/month from the origin. Ten independently refreshed locations could transfer about 52 GB/month. Verify the cache hit rate before budgeting. A six-second upstream poll uses 14,400 requests/day before retries at any viewer count. The [source ledger](DATA_SOURCES.md) records the €99/month tier listed at 18,000 daily requests, with separate shorter-window and transfer caps. Confirm pricing and written scope before subscribing. M2A requires no purchase.

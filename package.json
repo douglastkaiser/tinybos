@@ -11,6 +11,9 @@
     "lint": "eslint .",
     "test": "tsx --test tests/*.test.ts apps/web/src/geo/*.test.ts",
     "test:browser": "playwright test",
+    "build:replay": "VITE_AIRCRAFT_MODE=fixture pnpm --filter @tinybos/web build --outDir dist-replay",
+    "test:replay": "pnpm build:replay && TINYBOS_REPLAY=1 playwright test",
+    "api": "pnpm --filter @tinybos/api dev",
     "geo": "/usr/bin/python3 tools/geo/build.py",
     "capture": "tsx tools/qa/capture.ts",
     "profile": "tsx tools/qa/profile.ts"

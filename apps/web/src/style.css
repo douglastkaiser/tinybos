@@ -387,3 +387,7 @@ footer a {
     bottom:67px;
   }
 }
+
+.demo[data-status="Live"] i { background: #a7d8aa; }
+.demo[data-status="Delayed"] i { background: #efc685; }
+.demo[data-status="Unavailable"] i { background: #abb4b8; }

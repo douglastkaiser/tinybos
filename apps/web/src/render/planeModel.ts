@@ -64,3 +64,23 @@ function buildPlane(spec: (typeof families)[number]) {
 }
 
 export const planeModels = families.map(buildPlane);
+
+/** Neutral silhouette for unknown equipment, sized for a crowded overview. */
+function buildObservedPlane() {
+  const wing = new T.Shape([
+    new T.Vector2(-18, 6), new T.Vector2(-1, -4), new T.Vector2(1, -4), new T.Vector2(18, 6),
+    new T.Vector2(18, 8), new T.Vector2(1, 4), new T.Vector2(-1, 4), new T.Vector2(-18, 8),
+  ]);
+  const parts = [
+    new T.CapsuleGeometry(2.2, 35, 1, 5).rotateX(Math.PI / 2).translate(0, 3, 0),
+    new T.ShapeGeometry(wing).rotateX(Math.PI / 2).translate(0, 2.5, 0),
+    new T.PlaneGeometry(13, 3.5).rotateX(-Math.PI / 2).translate(0, 3.5, 14),
+    new T.PlaneGeometry(5, 6).rotateY(Math.PI / 2).translate(0, 5, 15),
+  ];
+  const unindexed = parts.map(part => part.index ? part.toNonIndexed() : part);
+  const geometry = mergeGeometries(unindexed);
+  for (const part of new Set([...parts, ...unindexed])) part.dispose();
+  return geometry;
+}
+
+export const observedPlane = buildObservedPlane();

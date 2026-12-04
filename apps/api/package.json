@@ -1,0 +1,7 @@
+{
+  "name": "@tinybos/api",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "tsx src/main.ts" },
+  "dependencies": { "fastify": "^5.8.0" }
+}

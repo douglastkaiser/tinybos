@@ -3,14 +3,14 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { MOUSE, TOUCH, OrthographicCamera, Vector3, MathUtils } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { localFrame } from '../../../../packages/geo/enu';
-import type { AircraftProvider } from '../../../../packages/contracts/aircraft';
+import type { SceneTraffic } from '../traffic/scene';
 import type { Airport } from '../geo/airport';
 import type { CameraCommand } from '../world/camera';
 import { simulationTime } from '../world/time';
 
 export function MapCamera({ airport, command, orbit, reduced, following, provider, interrupt, compass }: {
   airport: Airport; command: CameraCommand; orbit: boolean; reduced: boolean;
-  following: string; provider: AircraftProvider; interrupt: () => void;
+  following: string; provider: SceneTraffic; interrupt: () => void;
   compass: { current: HTMLSpanElement | null };
 }) {
   const { camera, gl, size, invalidate } = useThree();
