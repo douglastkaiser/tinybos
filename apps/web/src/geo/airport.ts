@@ -42,6 +42,6 @@ const terminalPlaces = ['A','B','C','E'].flatMap(letter => {
 export const logan: Airport = {
   code: 'KBOS', name: 'Boston Logan', region: 'Boston Harbor',
   origin: [faa.origin[0], faa.origin[1]], features, runways: faa.runways,
-  home: { azimuth: -0.54, span: 5150, focus: [-71.011, 42.362] },
+  home: { azimuth: -0.78, span: 3900, focus: [-71.0075, 42.3635] },
   places: terminalPlaces,
 };

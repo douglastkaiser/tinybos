@@ -40,18 +40,38 @@ test('desktop paints the model, handles pan, zoom, orbit, selection, follow and 
   expect(errors).toEqual([]);
 });
 
-test.use({ ...devices['iPhone 13'], defaultBrowserType:'chromium', viewport:{width:390,height:844}, deviceScaleFactor:1 });
-test('portrait fits the screen and touch pinch changes the map', async ({page, context}) => {
+test('production prototype renders using only same-origin assets', async ({page, request, baseURL}) => {
+  const origin = new URL(baseURL!).origin;
+  const external: string[] = [];
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin !== origin) {
+      external.push(route.request().url());
+      return route.abort();
+    }
+    return route.continue();
+  });
   await page.emulateMedia({reducedMotion:'reduce'});
-  await load(page, '/?quality=low');
-  const canvas = page.locator('canvas[data-rendered]');
-  const before = await canvas.screenshot();
-  const cdp = await context.newCDPSession(page);
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:410,id:0},{x:240,y:410,id:1}]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:85,y:410,id:0},{x:305,y:410,id:1}]});
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  expect((await canvas.screenshot()).equals(before)).toBe(false);
-  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
-  await page.getByRole('button',{name:'About this model'}).tap();
-  await expect(page.getByText('About this model',{exact:true})).toBeVisible();
+  await load(page);
+  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content','https://tinybos.com/social.jpg');
+  expect((await request.get('/favicon.svg')).ok()).toBe(true);
+  expect((await request.get('/social.jpg')).headers()['content-type']).toContain('image/jpeg');
+  expect(external).toEqual([]);
+});
+
+test.describe('emulated touch viewport', () => {
+  test.use({ userAgent:devices['iPhone 13'].userAgent, isMobile:true, hasTouch:true, viewport:{width:390,height:844}, deviceScaleFactor:1 });
+  test('portrait fits the screen and touch pinch changes the map', async ({page, context}) => {
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await load(page);
+    const canvas = page.locator('canvas[data-rendered]');
+    const before = await canvas.screenshot();
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:410,id:0},{x:240,y:410,id:1}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:85,y:410,id:0},{x:305,y:410,id:1}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    expect((await canvas.screenshot()).equals(before)).toBe(false);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+    await page.getByRole('button',{name:'About this model'}).tap();
+    await expect(page.getByText('About this model',{exact:true})).toBeVisible();
+  });
 });

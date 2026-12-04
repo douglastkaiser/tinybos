@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { localFrame, type LonLat } from '../../../../packages/geo/enu';
 import type { Airport, Layer } from '../geo/airport';
+import { detailBuilder } from './terminalDetail';
 
 const palettes: Record<Layer, string> = {
-  land: '#839071', park: '#718564', apron: '#bdb7a7', terminal: '#c4c1ac',
-  building: '#a39d87', tower: '#d8cdb3', road: '#817e73', taxi: '#797974',
+  land: '#829071', park: '#708761', apron: '#c8bdab', terminal: '#d4c9b3',
+  building: '#9b9e8b', tower: '#d8cdb3', road: '#888b79', taxi: '#7e7f75',
 };
 
 function polygon(rings: T.Vector2[][], height: number, depth = 0) {
@@ -39,7 +40,7 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     const base = new T.Color(color).multiplyScalar(tone);
     const colors = new Float32Array(flat.attributes.position.count * 3);
     for (let i = 0; i < flat.attributes.position.count; i++) {
-      const light = flat.attributes.normal.getY(i) > .5 ? 1 : .58;
+      const light = flat.attributes.normal.getY(i) > .5 ? 1 : .74;
       colors.set([base.r * light, base.g * light, base.b * light], i * 3);
     }
     flat.setAttribute('color', new T.BufferAttribute(colors, 3));
@@ -48,13 +49,15 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     batches.set(bucket, batch);
   }
 
+  const aprons = airport.features.filter(feature => feature.layer === 'apron')
+    .map(feature => feature.coordinates.map(ring => ring.map(planar)));
+  const detail = detailBuilder(add, aprons);
   for (const feature of airport.features) {
     const rings = feature.coordinates.map(points => points.map(planar));
     const points = rings[0];
-    if (lowQuality && points[0].lengthSq() > 2100 ** 2) {
-      if (feature.layer === 'road' && (feature.width ?? 0) < 8) continue;
-      if (feature.layer === 'building' && (feature.height ?? 0) < 15) continue;
-    }
+    const peripheral = points[0].lengthSq() > 2250 ** 2;
+    if (peripheral && feature.layer === 'road' && (feature.width ?? 0) < (lowQuality ? 8 : 6)) continue;
+    if (peripheral && feature.layer === 'building' && (feature.height ?? 0) < (lowQuality ? 18 : 8)) continue;
     if (feature.layer === 'taxi' || feature.layer === 'road') {
       const taxi = feature.layer === 'taxi';
       const width = feature.width ?? 5;
@@ -64,7 +67,7 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
         add(stripe(a, b, width, taxi ? 2.3 : 1.3), palettes[feature.layer]);
         if (taxi) add(stripe(a, b, .85, 2.4), '#b9a266');
       }
-      const joint = new T.CircleGeometry(width / 2, 8).rotateX(-Math.PI / 2);
+      const joint = new T.CircleGeometry(width / 2, lowQuality ? 5 : 7).rotateX(-Math.PI / 2);
       for (const point of taxi ? points.slice(1, -1) : []) {
         add(joint.clone().translate(point.x, taxi ? 2.3 : 1.3, -point.y), palettes[feature.layer]);
       }
@@ -78,18 +81,26 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     } else if (layer === 'apron' || layer === 'park') {
       add(polygon(rings, layer === 'park' ? .5 : 1.6), palettes[layer], 'ground', tone);
     } else {
-      const height = layer === 'terminal' ? 22 : layer === 'tower' ? 60 : feature.height ?? 9;
-      const color = layer === 'terminal' && feature.name === 'Terminal E' ? '#a45143' : palettes[layer];
-      const shadow = rings.map(ring => ring.map(point => point.clone().add(new T.Vector2(8, -7))));
-      add(polygon(shadow, 2.6), '#777668', 'ground');
-      add(polygon(rings, 2.7, height), color, 'structures', tone);
-      if (layer === 'terminal' || layer === 'tower') {
-        const bounds = new T.Box2().setFromPoints(points);
-        const center = bounds.getCenter(new T.Vector2());
-        const scale = layer === 'tower' ? 1.25 : .80;
-        const roof = rings.map(ring => ring.map(point => point.clone().sub(center).multiplyScalar(scale).add(center)));
-        add(polygon(roof, height + 2.7, layer === 'tower' ? 7 : 3),
-          layer === 'tower' ? '#44545a' : color, 'structures', 1.18);
+      const red = feature.name === 'Terminal E';
+      const height = layer === 'terminal' ? (red ? 34 : 26) : feature.height ?? 9;
+      if (!peripheral || layer === 'terminal' || layer === 'tower') {
+        const shift = layer === 'terminal' || layer === 'tower' ? 25 : 6;
+        const shadow = rings.map(ring => ring.map(point => point.clone().add(new T.Vector2(shift, -shift*.65))));
+        add(polygon(shadow, 2.54), layer === 'terminal' || layer === 'tower' ? '#838779' : '#7c8270', 'ground');
+        if (layer === 'terminal' || layer === 'tower') {
+          const core = rings.map(ring => ring.map(point => point.clone().add(new T.Vector2(14, -9))));
+          add(polygon(core, 2.57), '#747a6f', 'ground');
+        }
+      }
+      if (layer === 'tower') {
+        detail.tower(points);
+      } else {
+        const material = red ? '#b8a593' : palettes[layer];
+        add(polygon(rings, 2.7, height), material, 'structures', tone);
+        if (layer === 'terminal') {
+          add(polygon(rings, height + 2.73), red ? '#b64937' : '#e1d4ba', 'structures');
+          detail.terminal(points, height + 2.7, red, lowQuality);
+        }
       }
     }
   }
@@ -103,7 +114,7 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     const at = (along: number, side = 0) => start.clone().addScaledVector(direction, along).addScaledVector(across, side);
     const width = runway.widthM;
     add(stripe(start, end, width + 10, 2.85), '#a4a18b');
-    add(stripe(start, end, width, 3), '#43494b');
+    add(stripe(start, end, width, 3), '#4d5456');
     for (const side of [-1, 1]) {
       add(stripe(at(5, side*(width/2-1.5)),at(length-5,side*(width/2-1.5)),.8,3.1), '#dbd8c7');
       if (runway.lit) for (let s = 30; s < length; s += 57) {
@@ -141,10 +152,12 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
   }
   const lightGeometry = new T.BufferGeometry();
   lightGeometry.setAttribute('position', new T.Float32BufferAttribute(lights, 3));
-  const geometry = Array.from(batches.values(), batch => {
+  const geometry = Array.from(batches, ([name, batch]) => {
     const merged = mergeGeometries(batch);
     batch.forEach(item => item.dispose());
-    return merged;
+    const indexed = mergeVertices(merged, .0001);
+    merged.dispose();
+    return { name, geometry: indexed };
   });
   return { geometry, lights: lightGeometry };
 }

@@ -1,7 +1,8 @@
 import { Canvas } from '@react-three/fiber';
 import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { logan } from './geo/airport';
+import { loadAirportMesh, logan } from './geo/previewData';
+import type { AirportMesh } from './geo/meshFormat';
 import { demoProvider } from './providers/demo';
 import { Harbor } from './render/Harbor';
 import { MapCamera } from './render/Camera';
@@ -44,7 +45,27 @@ function App() {
   const compass = useRef<HTMLSpanElement>(null);
   const elements = useRef<(HTMLSpanElement | null)[]>([]);
   const detail = selected ? provider.sample(selected, 21) : undefined;
-  const low = new URLSearchParams(location.search).get('quality') === 'low';
+  const [low] = useState(() => {
+    const quality = new URLSearchParams(location.search).get('quality');
+    return quality === 'low' || (quality !== 'standard' && matchMedia('(max-width: 600px)').matches);
+  });
+  const [mesh, setMesh] = useState<AirportMesh>();
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let loaded: AirportMesh | undefined;
+    loadAirportMesh(low, controller.signal).then(model => {
+      loaded = model;
+      if (!controller.signal.aborted) setMesh(model);
+    }).catch(() => {
+      if (!controller.signal.aborted) setLoadError(true);
+    });
+    return () => {
+      controller.abort();
+      loaded?.geometry.forEach(batch => batch.geometry.dispose());
+      loaded?.lights.dispose();
+    };
+  }, [low]);
   const interrupt = useCallback(() => follow(''), []);
   function move(action: CameraAction) {
     interrupt();
@@ -77,7 +98,8 @@ function App() {
         const action = keys[event.key];
         if (action) {event.preventDefault(); move(action);}
       }}>
-      {contextLost ? <Fallback /> : <MapBoundary>
+      {contextLost || loadError ? <Fallback /> : !mesh ?
+        <div className="fallback" role="status"><img src={fallbackImage} alt="" /><p>Building the miniature…</p></div> : <MapBoundary>
         <Canvas orthographic shadows={!low} dpr={low ? 1 : [1,1.5]}
           frameloop={onScreen ? reduced ? 'demand' : 'always' : 'never'}
           onCreated={({gl}) => {
@@ -86,12 +108,13 @@ function App() {
           }} camera={{ near: .5, far: 35000, position: [-3100,7200,4800] }}
           fallback={<Fallback />}>
           <color attach="background" args={['#254655']} />
-          <hemisphereLight args={['#fff5d9','#748585',2.0]} />
-          <directionalLight color="#fff1d5" intensity={2} position={[-4100,6800,3400]} castShadow={!low}
+          <fog attach="fog" args={['#809292',7700,15400]} />
+          <hemisphereLight args={['#e4eae0','#858e8d',1.45]} />
+          <directionalLight color="#ffe0af" intensity={2.2} position={[-4300,4400,2850]} castShadow={!low}
             shadow-camera-left={-3700} shadow-camera-right={3700}
             shadow-camera-top={3700} shadow-camera-bottom={-3700}
-            shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-bias={-.00022} shadow-normalBias={4} />
-          <Harbor airport={airport} low={low} />
+            shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-bias={-.00022} shadow-normalBias={1.8} shadow-radius={4} />
+          <Harbor model={mesh} low={low} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
             following={following} provider={provider} interrupt={interrupt} compass={compass} />
           <AircraftFleet provider={provider} select={choose} selected={selected} reduced={reduced} />
@@ -136,7 +159,7 @@ function App() {
     </aside>}
     {credits && <aside className="credits">
       <strong>About this model</strong>
-      <p>A miniature of Boston Harbor. Aircraft are simulated. For exploration only.</p>
+      <p>Interactive prototype. Aircraft are simulated. Bridges, apron markings, equipment and built details are illustrative. For exploration only.</p>
       <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
       <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
       <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>

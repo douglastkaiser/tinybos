@@ -9,10 +9,11 @@
     "preview": "pnpm --filter @tinybos/web preview",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --test tests/*.test.ts apps/web/src/geo/*.test.ts",
     "test:browser": "playwright test",
     "geo": "/usr/bin/python3 tools/geo/build.py",
-    "capture": "tsx tools/qa/capture.ts"
+    "capture": "tsx tools/qa/capture.ts",
+    "profile": "tsx tools/qa/profile.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",

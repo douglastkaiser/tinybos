@@ -39,7 +39,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
 
   useEffect(() => {
     const ratio = Math.max(.38, size.width / size.height);
-    const span = airport.home.span / Math.min(1, ratio * 1.27);
+    const span = airport.home.span / Math.min(1, ratio * 1.01);
     ortho.left = -span*ratio/2; ortho.right = span*ratio/2;
     ortho.top = span/2; ortho.bottom = -span/2;
     ortho.updateProjectionMatrix();
@@ -67,7 +67,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
         target.set(...project(airport.home.focus));
         target.y = 0;
         const azimuth = action === 'north' ? 0 : airport.home.azimuth;
-        position.copy(target).add(new Vector3(5100*Math.sin(azimuth), 6500, 5100*Math.cos(azimuth)));
+        position.copy(target).add(new Vector3(5100*Math.sin(azimuth), 4100, 5100*Math.cos(azimuth)));
         zoom = 1;
       } else if (action === 'in' || action === 'out') {
         zoom = MathUtils.clamp((anim.current?.zoom ?? zoom) * (action === 'in' ? 1.55 : 1/1.55), .65, 12);

@@ -23,3 +23,10 @@ Twelve image picks gave the following approximate point-to-nearest-feature dista
 | Taxiway centers | (312.11, 483.23) → 2 m; (317.89, 592.84) → 6 m; (860, 428) → 7 m; (439.56, 354.22) → 4 m | 4/4 within 15 m |
 
 The imagery comparison covers these visual features. A dated pavement survey would be needed for broader accuracy claims. Marsh outlines represent the OSM coastline convention and can differ from the photographed waterline with the tide.
+
+
+## M1.5 scene styling and compiled assets
+
+The same FAA and OSM files feed both tiers of the build. No source positions were edited. The compact mesh stores horizontal positions in quarter-meter increments (maximum 0.125 m per axis) and heights in 1/64 m increments. Navigation geometry tests still use the original WGS84 source, and the codec test checks its rendering precision separately.
+
+The terminal facades and roof treatments follow mapped building footprints. Jet bridges, service vehicles, lighting masts and stand markings are original illustrative details generated from the terminal and apron outlines. Their counts, precise positions and apparent heights do not represent actual stands, equipment or operating conditions. Aircraft appearance and motion are synthetic. The static variants and screenshots contain no third-party media or liveries.
