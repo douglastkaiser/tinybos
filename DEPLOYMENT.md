@@ -24,6 +24,12 @@ If the first Pages Git build fails during checkout, check whether the log report
 
 Before attaching the domain, open the project’s `*.pages.dev` deployment on a WebGL-enabled browser. Verify the prototype loads, the scene can be moved, demo aircraft can be selected, and `/favicon.svg` and `/social.jpg` return successfully. Verify `/?quality=low` and a pull request preview as well. The preview is public by default. If private access is required, configure Cloudflare Access for the preview deployments before sharing them.
 
+## Direct Upload from GitHub Actions
+
+TinyBOS uses Git SHA-256. If native Pages checkout fails to fetch its commit, leave the Git connection in place and disable production and preview builds under Pages branch control after verifying the Actions deployment. The existing TinyBOS checks workflow uploads the verified static output to the same Pages project through Wrangler. Set the TinyBOS repository Actions variable `CLOUDFLARE_ACCOUNT_ID` and the Actions secret `CLOUDFLARE_API_TOKEN`. Limit the token to **Account → Cloudflare Pages → Edit** for the hosting account.
+
+A successful run on `main` uploads to the production branch. A successful same-repository PR run uploads to `pr-<number>` and includes the deployment URL in its Actions summary. Fork PRs run the checks without receiving deployment credentials. The workflow can also be dispatched from `main` for a production rebuild. Apply the preview and production `pages.dev` Access policies before enabling uploads.
+
 ## Connect the Namecheap domain
 
 1. Add `tinybos.com` as a Cloudflare zone in the **same** Cloudflare account as the Pages project. Compare the imported DNS records with Namecheap and preserve any mail, verification or existing service records.
