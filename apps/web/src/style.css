@@ -1,0 +1,389 @@
+:root {
+  font-family:system-ui,sans-serif;
+  color:#f7f3e6;
+  background:#254655;
+  color-scheme:dark;
+  --ink:#192f36;
+  --muted:#d7dfdb;
+  --glass:#203841ec;
+  --border:#ffffff30;
+  --gold:#f6c984;
+}
+
+* {
+  box-sizing:border-box;
+}
+
+body {
+  margin:0;
+  overflow:hidden;
+}
+
+button,select {
+  font:inherit;
+}
+
+button,a,select {
+  -webkit-tap-highlight-color:transparent;
+}
+
+button {
+  cursor:pointer;
+}
+
+button:focus-visible,a:focus-visible,select:focus-visible,.map:focus-visible {
+  outline:2px solid var(--gold);
+  outline-offset:3px;
+}
+
+a {
+  color:inherit;
+}
+
+.experience,.map,.shade,.place-labels,.fallback {
+  position:absolute;
+  inset:0;
+}
+
+.experience {
+  overflow:hidden;
+  min-height:100dvh;
+}
+
+.map {
+  touch-action:none;
+  cursor:grab;
+  outline:none;
+}
+
+.map:active {
+  cursor:grabbing;
+}
+
+.map canvas {
+  display:block;
+}
+
+.shade,.place-labels {
+  pointer-events:none;
+}
+
+.shade {
+  background:linear-gradient(160deg,#182f3ec7 0%,#182f3e55 14%,transparent 37%),linear-gradient(0deg,#12252aa0 0%,transparent 20%);
+}
+
+.fallback {
+  display:grid;
+  place-items:center;
+}
+
+.fallback img {
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  position:absolute;
+}
+
+.fallback p {
+  z-index:1;
+  margin-top:60vh;
+  background:var(--glass);
+  padding:10px 16px;
+}
+
+.identity {
+  position:absolute;
+  top:max(28px,env(safe-area-inset-top));
+  left:max(32px,env(safe-area-inset-left));
+  pointer-events:none;
+}
+
+.wordmark {
+  font-family:Georgia,serif;
+  font-size:clamp(46px,6vw,82px);
+  letter-spacing:-.085em;
+  line-height:.94;
+  font-weight:bold;
+  text-shadow:0 3px 22px #1225285c;
+}
+
+.wordmark span {
+  font-weight:normal;
+}
+
+.wordmark i {
+  color:var(--gold);
+  font-style:normal;
+  margin-left:.04em;
+}
+
+.identity h1 {
+  margin:15px 0 0;
+  padding-left:4px;
+  font-weight:550;
+  font-size:12px;
+  text-transform:uppercase;
+  letter-spacing:.18em;
+  color:#f4ebd9;
+}
+
+.identity h1 span {
+  margin-left:11px;
+  padding-left:11px;
+  border-left:1px solid #f4ebd969;
+  color:#cddbd8;
+  font-size:10px;
+}
+
+.toolbar {
+  position:absolute;
+  top:max(32px,env(safe-area-inset-top));
+  right:max(30px,env(safe-area-inset-right));
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+
+.demo,.chooser {
+  height:44px;
+  display:flex;
+  align-items:center;
+  gap:7px;
+  padding:0 13px;
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:24px;
+  font-size:12px;
+  white-space:nowrap;
+}
+
+.demo i {
+  height:7px;
+  width:7px;
+  background:var(--gold);
+  border-radius:50%;
+  box-shadow:0 0 11px #f6c98466;
+}
+
+.chooser {
+  padding-right:9px;
+}
+
+.chooser svg {
+  width:15px;
+}
+
+.chooser select {
+  background:transparent;
+  border:0;
+  outline-offset:1px;
+  color:inherit;
+  cursor:pointer;
+}
+
+.chooser option {
+  color:var(--ink);
+  background:#f7f3e6;
+}
+
+.controls {
+  position:absolute;
+  right:max(30px,env(safe-area-inset-right));
+  bottom:max(29px,env(safe-area-inset-bottom));
+  display:grid;
+  gap:11px;
+  justify-items:center;
+}
+
+.controls button,footer button {
+  display:grid;
+  place-items:center;
+  width:46px;
+  height:46px;
+  border:0;
+  background:transparent;
+  color:inherit;
+}
+
+.controls button:hover,footer button:hover {
+  background:#fff2;
+}
+
+.controls button[aria-pressed=true] {
+  background:#f6c984;
+  color:#172e35;
+}
+
+.rail,.compass {
+  background:var(--glass)!important;
+  border:1px solid var(--border)!important;
+  overflow:hidden;
+  box-shadow:0 3px 18px #11242737;
+}
+
+.rail {
+  border-radius:23px;
+}
+
+.rail button+button {
+  border-top:1px solid #fff2;
+}
+
+.compass {
+  border-radius:50%;
+  position:relative;
+}
+
+.compass span {
+  line-height:0;
+}
+
+.compass svg {
+  width:17px;
+  height:17px;
+  fill:var(--gold);
+  stroke:var(--gold);
+}
+
+.compass small {
+  position:absolute;
+  bottom:2px;
+  font-size:8px;
+  letter-spacing:.04em;
+}
+
+footer {
+  position:absolute;
+  left:max(24px,env(safe-area-inset-left));
+  bottom:max(19px,env(safe-area-inset-bottom));
+  display:flex;
+  align-items:center;
+  font-size:11px;
+  color:var(--muted);
+  gap:4px;
+}
+
+footer button {
+  border-radius:50%;
+}
+
+footer a {
+  text-underline-offset:3px;
+}
+
+.credits,.aircraft-detail {
+  position:absolute;
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:14px;
+  box-shadow:0 7px 30px #142b3a55;
+  left:30px;
+  bottom:76px;
+}
+
+.credits {
+  padding:15px;
+  width:min(290px,calc(100% - 100px));
+  font-size:13px;
+}
+
+.credits a {
+  display:block;
+  margin-top:7px;
+}
+
+.aircraft-detail {
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:7px 8px 7px 13px;
+}
+
+.aircraft-detail small {
+  display:block;
+  font-size:8px;
+  letter-spacing:.1em;
+  color:#d6dfdc;
+  margin:3px 0;
+}
+
+.aircraft-detail button {
+  min-height:44px;
+  background:transparent;
+  color:inherit;
+  border:0;
+  padding:0 8px;
+}
+
+.aircraft-detail button:hover {
+  background:#fff2;
+  border-radius:8px;
+}
+
+.aircraft-detail button:last-child {
+  display:grid;
+  place-items:center;
+  width:44px;
+}
+
+.place-labels span {
+  position:absolute;
+  left:0;
+  top:0;
+  white-space:nowrap;
+  border-radius:5px;
+  font-size:11px;
+  background:#243b43eb;
+  padding:3px 6px;
+  border:1px solid #f4ebd957;
+}
+
+.sr {
+  position:absolute;
+  width:1px;
+  height:1px;
+  overflow:hidden;
+  clip-path:inset(50%);
+}
+
+@media(max-width:600px) {
+  .identity {
+    top:max(22px,env(safe-area-inset-top));
+    left:17px;
+  }
+  .identity h1 {
+    margin-top:9px;
+    font-size:9px;
+    letter-spacing:.12em;
+  }
+  .identity h1 span {
+    margin-left:6px;
+    padding-left:6px;
+    font-size:8px;
+  }
+  .toolbar {
+    top:max(18px,env(safe-area-inset-top));
+    right:13px;
+    gap:5px;
+  }
+  .demo,.chooser {
+    padding:0 8px;
+    gap:4px;
+    font-size:10px;
+  }
+  .chooser svg {
+    display:none;
+  }
+  .controls {
+    right:14px;
+    bottom:max(19px,env(safe-area-inset-bottom));
+  }
+  footer {
+    left:9px;
+    bottom:max(12px,env(safe-area-inset-bottom));
+  }
+  .credits,.aircraft-detail {
+    left:15px;
+    bottom:67px;
+  }
+}

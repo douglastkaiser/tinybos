@@ -1,0 +1,154 @@
+import { Canvas } from '@react-three/fiber';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import { logan } from './geo/airport';
+import { demoProvider } from './providers/demo';
+import { Harbor } from './render/Harbor';
+import { MapCamera } from './render/Camera';
+import { AircraftFleet } from './render/Aircraft';
+import { RenderFrame } from './render/RenderFrame';
+import { PlaceLabels } from './render/Labels';
+import { Icon } from './ui/Icon';
+import type { CameraAction, CameraCommand } from './world/camera';
+import './style.css';
+
+function Fallback() {
+  return <div className="fallback"><img src={fallbackImage} alt="Static overview of Boston Logan and its runways" />
+    <p>3D view unavailable. This is a still of the Logan airport model.</p></div>;
+}
+const fallbackImage = import.meta.env.BASE_URL + 'logan-still.webp';
+
+class MapBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? <Fallback /> : this.props.children; }
+}
+
+const keys: Record<string, CameraAction> = {
+  '+':'in', '=':'in', '-':'out', Home:'home', n:'north', ArrowLeft:'left', ArrowRight:'right',
+  ArrowUp:'up', ArrowDown:'down',
+};
+
+function App() {
+  const airport = logan;
+  const provider = useMemo(() => demoProvider(airport), [airport]);
+  const [selected, select] = useState('');
+  const [following, follow] = useState('');
+  const [orbit, setOrbit] = useState(false);
+  const [credits, setCredits] = useState(false);
+  const [sequence, setSequence] = useState<CameraCommand>({action:'home',serial:0});
+  const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const [onScreen, setOnScreen] = useState(!document.hidden);
+  const [contextLost, setContextLost] = useState(false);
+  const map = useRef<HTMLDivElement>(null);
+  const compass = useRef<HTMLSpanElement>(null);
+  const elements = useRef<(HTMLSpanElement | null)[]>([]);
+  const detail = selected ? provider.sample(selected, 21) : undefined;
+  const low = new URLSearchParams(location.search).get('quality') === 'low';
+  const interrupt = useCallback(() => follow(''), []);
+  function move(action: CameraAction) {
+    interrupt();
+    setSequence(previous => ({action, serial:previous.serial+1}));
+  }
+  function choose(id: string) {
+    interrupt(); select(id); setCredits(false);
+  }
+
+  useEffect(() => {
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const change = () => setReduced(media.matches);
+    const visibility = () => setOnScreen(!document.hidden);
+    const element = map.current;
+    const loseContext = () => setContextLost(true);
+    element?.addEventListener('webglcontextlost', loseContext, true);
+    media.addEventListener('change', change);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      element?.removeEventListener('webglcontextlost', loseContext, true);
+      media.removeEventListener('change', change);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, []);
+
+  return <main className="experience">
+    <div ref={map} className="map" role="region" aria-label="Interactive airport map" tabIndex={0}
+      onPointerDown={event => event.currentTarget.focus({preventScroll:true})}
+      onKeyDown={event => {
+        const action = keys[event.key];
+        if (action) {event.preventDefault(); move(action);}
+      }}>
+      {contextLost ? <Fallback /> : <MapBoundary>
+        <Canvas orthographic shadows={!low} dpr={low ? 1 : [1,1.5]}
+          frameloop={onScreen ? reduced ? 'demand' : 'always' : 'never'}
+          onCreated={({gl}) => {
+            gl.shadowMap.autoUpdate = false;
+            gl.shadowMap.needsUpdate = true;
+          }} camera={{ near: .5, far: 35000, position: [-3100,7200,4800] }}
+          fallback={<Fallback />}>
+          <color attach="background" args={['#254655']} />
+          <hemisphereLight args={['#fff5d9','#748585',2.0]} />
+          <directionalLight color="#fff1d5" intensity={2} position={[-4100,6800,3400]} castShadow={!low}
+            shadow-camera-left={-3700} shadow-camera-right={3700}
+            shadow-camera-top={3700} shadow-camera-bottom={-3700}
+            shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-bias={-.00022} shadow-normalBias={4} />
+          <Harbor airport={airport} low={low} />
+          <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
+            following={following} provider={provider} interrupt={interrupt} compass={compass} />
+          <AircraftFleet provider={provider} select={choose} selected={selected} reduced={reduced} />
+          <PlaceLabels airport={airport} elements={elements} />
+          <RenderFrame />
+        </Canvas>
+      </MapBoundary>}
+    </div>
+    <div className="place-labels" aria-hidden="true">{airport.places.map(({name}, index) =>
+      <span key={name} ref={node => { elements.current[index] = node; }} hidden>{name}</span>)}</div>
+    <div className="shade" />
+    <header className="identity">
+      <div className="wordmark" aria-label="TinyBOS">Tiny<span>BOS</span><i>.</i></div>
+      <h1>{airport.name}<span>{airport.code}</span></h1>
+    </header>
+    <div className="toolbar">
+      <span className="demo" title="Aircraft positions are synthetic"><i /> Demo traffic</span>
+      <label className="chooser">
+        <Icon name="plane" /><span className="sr">Choose demo aircraft</span>
+        <select value={selected} onChange={event => choose(event.target.value)}>
+          <option value="">Aircraft</option>
+          {provider.ids.map(id => <option key={id}>{id}</option>)}
+        </select>
+      </label>
+    </div>
+    <nav className="controls" aria-label="Map controls">
+      <button title="North up" aria-label="North up" className="compass" onClick={() => move('north')}>
+        <span ref={compass}><Icon name="north" /></span><small>N</small></button>
+      <div className="rail">
+        <button title="Zoom in" aria-label="Zoom in" onClick={() => move('in')}><Icon name="plus" /></button>
+        <button title="Zoom out" aria-label="Zoom out" onClick={() => move('out')}><Icon name="minus" /></button>
+        <button title="Orbit mode" aria-label="Orbit mode" aria-pressed={orbit} onClick={() => {
+          interrupt(); setOrbit(!orbit);
+        }}><Icon name="orbit" /></button>
+        <button title="Reset view" aria-label="Reset view" onClick={() => move('home')}><Icon name="home" /></button>
+      </div>
+    </nav>
+    {detail && <aside className="aircraft-detail" aria-label="Selected aircraft">
+      <div><strong>{detail.callsign}</strong><small>SIMULATED AIRCRAFT</small></div>
+      <button onClick={() => follow(following ? '' : selected)}>{following ? 'Stop following' : 'Follow'}</button>
+      <button aria-label="Close aircraft" onClick={() => choose('')}><Icon name="close" /></button>
+    </aside>}
+    {credits && <aside className="credits">
+      <strong>About this model</strong>
+      <p>A miniature of Boston Harbor. Aircraft are simulated. For exploration only.</p>
+      <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
+      <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
+      <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>
+      <a href="https://github.com/douglastkaiser/tinybos/blob/main/assets/README.md">Download the derived map data</a>
+    </aside>}
+    <footer>
+      <button aria-label="About this model" aria-expanded={credits} onClick={() => {
+        choose(''); setCredits(!credits);
+      }}><Icon name="info" /></button>
+      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    </footer>
+  </main>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

@@ -1,0 +1,1 @@
+{"name":"@tinybos/web","private":true,"type":"module","scripts":{"dev":"vite --host 0.0.0.0","build":"vite build","preview":"vite preview --host 0.0.0.0"},"dependencies":{"@react-three/fiber":"^9.5.0","react":"^19.2.0","react-dom":"^19.2.0","three":"^0.183.0"},"devDependencies":{"@types/react":"^19.2.0","@types/react-dom":"^19.2.0","@types/three":"^0.183.0","vite":"^7.3.1"}}

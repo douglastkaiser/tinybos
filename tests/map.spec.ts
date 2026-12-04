@@ -1,0 +1,57 @@
+import { expect, test, devices, type Page } from '@playwright/test';
+
+async function load(page: Page, path = '/') {
+  await page.goto(path);
+  await expect(page.getByRole('heading', {name: /Boston Logan\s*KBOS/i})).toBeVisible();
+  await expect(page.locator('canvas[data-rendered]')).toBeVisible();
+  await expect(page.getByText('3D view unavailable.', {exact:false})).toBeHidden();
+}
+
+test('desktop paints the model, handles pan, zoom, orbit, selection, follow and reset', async ({ page }) => {
+  await page.setViewportSize({width:1120,height:720});
+  await page.emulateMedia({reducedMotion:'reduce'});
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await load(page, '/?quality=low');
+  const canvas = page.locator('canvas[data-rendered]');
+  const before = await canvas.screenshot();
+  await page.mouse.move(720,470);
+  await page.mouse.down();
+  await page.mouse.move(790,530,{steps:6});
+  await page.mouse.up();
+  expect((await canvas.screenshot()).equals(before)).toBe(false);
+  await page.getByRole('button',{name:'Reset view'}).click();
+  await page.getByRole('button',{name:'Zoom in'}).click();
+  await expect(page.getByText('Terminal E',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Orbit mode'}).click();
+  await expect(page.getByRole('button',{name:'Orbit mode'})).toHaveAttribute('aria-pressed','true');
+  await page.mouse.move(720,460);
+  await page.mouse.down();
+  await page.mouse.move(825,465,{steps:6});
+  await page.mouse.up();
+  await page.getByRole('button',{name:'North up'}).click();
+  await page.getByRole('combobox',{name:'Choose demo aircraft'}).selectOption('BOS 201');
+  await page.getByRole('button',{name:'Follow',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Stop following'})).toBeVisible();
+  await page.getByRole('button',{name:'Reset view'}).click();
+  await expect(page.getByRole('button',{name:'Follow',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Close aircraft'}).click();
+  await expect(page.getByRole('complementary',{name:'Selected aircraft'})).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test.use({ ...devices['iPhone 13'], defaultBrowserType:'chromium', viewport:{width:390,height:844}, deviceScaleFactor:1 });
+test('portrait fits the screen and touch pinch changes the map', async ({page, context}) => {
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await load(page, '/?quality=low');
+  const canvas = page.locator('canvas[data-rendered]');
+  const before = await canvas.screenshot();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:150,y:410,id:0},{x:240,y:410,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:85,y:410,id:0},{x:305,y:410,id:1}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  expect((await canvas.screenshot()).equals(before)).toBe(false);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBe(0);
+  await page.getByRole('button',{name:'About this model'}).tap();
+  await expect(page.getByText('About this model',{exact:true})).toBeVisible();
+});
