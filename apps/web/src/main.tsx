@@ -6,12 +6,18 @@ import type { AirportMesh } from './geo/meshFormat';
 import { demoProvider } from './providers/demo';
 import { Harbor } from './render/Harbor';
 import { MapCamera } from './render/Camera';
-import { AircraftFleet } from './render/Aircraft';
+import { AircraftFleet, ObservedFleet } from './render/Aircraft';
 import { RenderFrame } from './render/RenderFrame';
 import { PlaceLabels } from './render/Labels';
 import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
+import { useAircraftFeed, type TrafficMode } from './traffic/client';
+import { staleAfterMs } from './traffic/engine';
 import './style.css';
+
+const configuredMode = import.meta.env.VITE_AIRCRAFT_MODE;
+const trafficMode: TrafficMode = configuredMode === 'fixture' || configuredMode === 'live' ? configuredMode : 'demo';
+const buildCommit = import.meta.env.VITE_BUILD_COMMIT;
 
 function Fallback() {
   return <div className="fallback"><img src={fallbackImage} alt="Static overview of Boston Logan and its runways" />
@@ -32,7 +38,7 @@ const keys: Record<string, CameraAction> = {
 
 function App() {
   const airport = logan;
-  const provider = useMemo(() => demoProvider(airport), [airport]);
+  const demo = useMemo(() => demoProvider(airport), [airport]);
   const [selected, select] = useState('');
   const [following, follow] = useState('');
   const [orbit, setOrbit] = useState(false);
@@ -44,7 +50,23 @@ function App() {
   const map = useRef<HTMLDivElement>(null);
   const compass = useRef<HTMLSpanElement>(null);
   const elements = useRef<(HTMLSpanElement | null)[]>([]);
-  const detail = selected ? provider.sample(selected, 21) : undefined;
+  const feed = useAircraftFeed(airport.origin, trafficMode);
+  const demoMode = trafficMode === 'demo';
+  const ids = demoMode ? demo.ids : feed.ids;
+  const selectedId = ids.includes(selected) ? selected : '';
+  const observation = feed.engine.measured(selectedId, feed.now);
+  const detail = demoMode ? demo.sample(selectedId, 21)?.callsign : observation?.callsign ?? observation?.id;
+  const status = demoMode || (trafficMode === 'fixture' && feed.health === 'ready') ? 'Demo'
+    : feed.health === 'ready' ? 'Live' : feed.health === 'delayed' ? 'Delayed' : 'Unavailable';
+  const positionAge = observation && Math.max(0, feed.now - observation.positionAtMs);
+  const stale = observation && positionAge !== undefined && positionAge >= staleAfterMs(observation);
+
+  useEffect(() => {
+    if (selected && !selectedId) {
+      select('');
+      follow('');
+    }
+  }, [selected, selectedId]);
   const [low] = useState(() => {
     const quality = new URLSearchParams(location.search).get('quality');
     return quality === 'low' || (quality !== 'standard' && matchMedia('(max-width: 600px)').matches);
@@ -116,8 +138,9 @@ function App() {
             shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-bias={-.00022} shadow-normalBias={1.8} shadow-radius={4} />
           <Harbor model={mesh} low={low} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
-            following={following} provider={provider} interrupt={interrupt} compass={compass} />
-          <AircraftFleet provider={provider} select={choose} selected={selected} reduced={reduced} />
+            following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
+          {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} />
+            : <ObservedFleet provider={feed.engine} ids={ids} select={choose} selected={selectedId} />}
           <PlaceLabels airport={airport} elements={elements} />
           <RenderFrame />
         </Canvas>
@@ -131,12 +154,15 @@ function App() {
       <h1>{airport.name}<span>{airport.code}</span></h1>
     </header>
     <div className="toolbar">
-      <span className="demo" title="Aircraft positions are synthetic"><i /> Demo traffic</span>
+      <span className="demo" data-status={status} role="status"><i />
+        {status === 'Demo' || status === 'Live' ? status + ' traffic'
+          : trafficMode === 'fixture' ? 'Demo ' + status.toLowerCase() : 'Traffic ' + status.toLowerCase()}
+      </span>
       <label className="chooser">
-        <Icon name="plane" /><span className="sr">Choose demo aircraft</span>
-        <select value={selected} onChange={event => choose(event.target.value)}>
+        <Icon name="plane" /><span className="sr">{trafficMode === 'live' ? 'Choose aircraft' : 'Choose demo aircraft'}</span>
+        <select value={selectedId} onChange={event => choose(event.target.value)}>
           <option value="">Aircraft</option>
-          {provider.ids.map(id => <option key={id}>{id}</option>)}
+          {ids.map(id => <option key={id} value={id}>{feed.engine.measured(id, feed.now)?.callsign ?? id}</option>)}
         </select>
       </label>
     </div>
@@ -153,13 +179,27 @@ function App() {
       </div>
     </nav>
     {detail && <aside className="aircraft-detail" aria-label="Selected aircraft">
-      <div><strong>{detail.callsign}</strong><small>SIMULATED AIRCRAFT</small></div>
+      <div><strong>{detail}</strong>
+        <small>{demoMode ? 'Simulated aircraft' : [
+          trafficMode === 'fixture' ? 'Fixture' : observation?.method.toUpperCase(),
+          positionAge !== undefined ? (stale ? 'Stale · ' : '') + Math.floor(positionAge / 1000) + ' s old' : null,
+          observation?.groundState === 'ground' ? 'On ground' : observation?.altitude
+            ? Math.round(observation.altitude.meters / .3048).toLocaleString('en-US') + ' ft ' + observation.altitude.reference
+            : null,
+        ].filter(Boolean).join(' · ')}</small>
+        {observation && <small title={'Received ' + new Date(observation.receivedAtMs).toISOString()}>
+          Fix <time dateTime={new Date(observation.positionAtMs).toISOString()}>
+            {new Date(observation.positionAtMs).toISOString().slice(11, 19)} UTC
+          </time>
+        </small>}
+      </div>
       <button onClick={() => follow(following ? '' : selected)}>{following ? 'Stop following' : 'Follow'}</button>
       <button aria-label="Close aircraft" onClick={() => choose('')}><Icon name="close" /></button>
     </aside>}
     {credits && <aside className="credits">
       <strong>About this model</strong>
-      <p>Interactive prototype. Aircraft are simulated. Bridges, apron markings, equipment and built details are illustrative. For exploration only.</p>
+      <p>Build <code title={buildCommit}>{buildCommit.slice(0, 12)}</code></p>
+      <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. For exploration only.</p>
       <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
       <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
       <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>

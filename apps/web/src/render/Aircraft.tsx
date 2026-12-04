@@ -1,9 +1,10 @@
+import { MAX_TRACKS } from '../../../../packages/contracts/aircraft';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useRef } from 'react';
 import * as T from 'three';
-import type { AircraftProvider } from '../../../../packages/contracts/aircraft';
+import type { SceneTraffic } from '../traffic/scene';
 import { simulationTime } from '../world/time';
-import { planeModels } from './planeModel';
+import { observedPlane, planeModels } from './planeModel';
 
 const shadowVertex = `
 varying vec2 shadowUv;
@@ -22,7 +23,7 @@ void main() {
 }`;
 
 export function AircraftFleet({ provider, select, selected, reduced }: {
-  provider: AircraftProvider; select: (id: string) => void; selected: string; reduced: boolean;
+  provider: SceneTraffic & { ids: readonly string[] }; select: (id: string) => void; selected: string; reduced: boolean;
 }) {
   const vehicles = useRef<(T.Group | null)[]>([]);
   const shadows = useRef<(T.Group | null)[]>([]);
@@ -66,4 +67,65 @@ export function AircraftFleet({ provider, select, selected, reduced }: {
       </mesh>
     </group>
   </group>)}</>;
+}
+
+const staleColor = new T.Color('#9ba7a4');
+const freshColor = new T.Color('#ffffff');
+const hiddenMatrix = new T.Matrix4().makeScale(0, 0, 0);
+
+export function ObservedFleet({ provider, ids, select, selected }: {
+  provider: SceneTraffic; ids: readonly string[]; select: (id: string) => void; selected: string;
+}) {
+  const fleet = useRef<T.InstancedMesh>(null);
+  const selection = useRef<T.Mesh>(null);
+  const transform = useRef(new T.Object3D());
+  const { camera, size } = useThree();
+
+  useFrame(() => {
+    const mesh = fleet.current;
+    const ring = selection.current;
+    if (!mesh || !ring) return;
+    const scale = T.MathUtils.clamp((size.width < 601 ? 2.75 : 2.3) / camera.zoom, 1, 2.9);
+    mesh.count = ids.length;
+    ring.visible = false;
+    for (const [index, id] of ids.entries()) {
+      const item = provider.sample(id, 0);
+      if (!item) {
+        mesh.setMatrixAt(index, hiddenMatrix);
+        continue;
+      }
+      const object = transform.current;
+      object.position.set(...item.position);
+      object.rotation.y = item.headingRad;
+      object.scale.setScalar(scale);
+      object.updateMatrix();
+      mesh.setMatrixAt(index, object.matrix);
+      mesh.setColorAt(index, item.stale ? staleColor : freshColor);
+      if (id === selected) {
+        ring.visible = true;
+        ring.position.copy(object.position);
+        ring.scale.setScalar(scale);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  });
+
+  return <>
+    <instancedMesh ref={fleet} args={[observedPlane, undefined, MAX_TRACKS]} count={0} frustumCulled={false}
+      onUpdate={mesh => { mesh.boundingSphere = new T.Sphere(new T.Vector3(), Infinity); }}
+      onClick={event => {
+        if (event.instanceId === undefined) return;
+        const id = ids[event.instanceId];
+        if (!id || !provider.sample(id, 0)) return;
+        event.stopPropagation();
+        select(id);
+      }}>
+      <meshLambertMaterial color="#f8eedb" side={T.DoubleSide} />
+    </instancedMesh>
+    <mesh ref={selection} rotation-x={-Math.PI / 2} visible={false}>
+      <ringGeometry args={[33, 34.5, 36]} />
+      <meshBasicMaterial color="#f9d68f" transparent opacity={.9} side={T.DoubleSide} />
+    </mesh>
+  </>;
 }

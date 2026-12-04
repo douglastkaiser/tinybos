@@ -1,8 +1,8 @@
-import type { AircraftProvider } from '../../../../packages/contracts/aircraft';
+import type { SceneTraffic } from '../traffic/scene';
 import { localFrame, type LonLat, type ScenePoint } from '../../../../packages/geo/enu';
 import type { Airport } from '../geo/airport';
 
-export function demoProvider(airport: Airport): AircraftProvider {
+export function demoProvider(airport: Airport): SceneTraffic & { ids: readonly string[] } {
   const project = localFrame(airport.origin);
   const routes = airport.runways.slice(0, 4).map((runway, index) => {
     const [a, b] = runway.ends.map(end => project(end.point as unknown as LonLat));
@@ -24,17 +24,16 @@ export function demoProvider(airport: Airport): AircraftProvider {
     sample(id, elapsedSeconds) {
       const index = ids.indexOf(id);
       if (index < 0 || !Number.isFinite(elapsedSeconds)) return;
-      let a: ScenePoint, b: ScenePoint, alpha: number, altitudeM = 0, speedMps: number;
+      let a: ScenePoint, b: ScenePoint, alpha: number, altitudeM = 0;
       if (index < routes.length) {
         const route = routes[index];
         const phase = ((elapsedSeconds / 126 + index * .24 + .09) % 1 + 1) % 1;
         a = route.a; b = route.b;
         alpha = phase * 4.2 - 1.6;
         altitudeM = Math.max(0, -alpha, alpha - 1) * 330;
-        speedMps = Math.hypot(b[0]-a[0],b[2]-a[2]) * 4.2 / 126;
       } else {
         const route = taxi[index-routes.length];
-        speedMps = 11;
+        const speedMps = 11;
         const phase = ((elapsedSeconds * speedMps + index * 100) % (route.length*2) + route.length*2) % (route.length*2);
         const backward = phase > route.length;
         const distance = backward ? route.length*2-phase : phase;
@@ -44,8 +43,8 @@ export function demoProvider(airport: Airport): AircraftProvider {
         if (backward) { [a, b] = [b, a]; alpha = 1-alpha; }
       }
       const position: ScenePoint = [a[0] + (b[0]-a[0])*alpha, 4 + altitudeM*.27, a[2]+(b[2]-a[2])*alpha];
-      return { id, callsign: id, position, headingRad: Math.atan2(b[0]-a[0], b[2]-a[2]),
-        altitudeM, speedMps, source: 'synthetic' };
+      return { callsign: id, source: 'synthetic', position, headingRad: Math.atan2(b[0]-a[0], b[2]-a[2]),
+        altitudeM };
     },
   };
 }
