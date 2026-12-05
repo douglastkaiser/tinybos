@@ -1,10 +1,12 @@
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import { BufferAttribute, BufferGeometry } from 'three';
 
-export const meshMagic = 0x33534f42; // BOS3
+export const meshMagic = 0x34534f42; // BOS4
 export const vertexStride = 12;
 export const coordinateScale = [4, 64, 4] as const;
-export type MeshBatch = { name: string; geometry: BufferGeometry };
+export const batchKinds = ['ground', 'structures', 'apron', 'glazing', 'apronGlow'] as const;
+export type BatchKind = typeof batchKinds[number];
+export type MeshBatch = { name: BatchKind; geometry: BufferGeometry };
 export const lightKinds = ['runway', 'taxi', 'terminal'] as const;
 export type AirportMesh = { geometry: MeshBatch[]; lights: Record<typeof lightKinds[number], BufferGeometry> };
 const headerSize = 8 + lightKinds.length * 4;
@@ -25,9 +27,9 @@ export async function decodeMesh(buffer: ArrayBuffer): Promise<AirportMesh> {
     const indices = header.getUint32(offset + 4, true);
     const vertexBytes = header.getUint32(offset + 8, true);
     const indexBytes = header.getUint32(offset + 12, true);
-    const structures = header.getUint32(offset + 16, true) === 1;
+    const name = batchKinds[header.getUint32(offset + 16, true)];
     offset += 20;
-    if (!vertices || vertices > 1_000_000 || !indices || indices > 3_000_000 || indices % 3 ||
+    if (!name || !vertices || vertices > 1_000_000 || !indices || indices > 3_000_000 || indices % 3 ||
       offset + vertexBytes + indexBytes > buffer.byteLength) throw new Error('Invalid airport mesh batch');
 
     const vertexData = new Uint8Array(vertices * vertexStride);
@@ -55,7 +57,7 @@ export async function decodeMesh(buffer: ArrayBuffer): Promise<AirportMesh> {
       .setAttribute('normal', new BufferAttribute(normals, 3, true))
       .setAttribute('color', new BufferAttribute(colors, 3, true))
       .setIndex(new BufferAttribute(indexData, 1));
-    geometry.push({name: structures ? 'structures' : 'ground', geometry: g});
+    geometry.push({name, geometry: g});
   }
   if (offset + lightCounts.reduce((sum, length) => sum + length, 0) * 4 !== buffer.byteLength) {
     throw new Error('Invalid airport mesh length');

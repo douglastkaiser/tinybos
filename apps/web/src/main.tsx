@@ -6,10 +6,12 @@ import type { AirportMesh } from './geo/meshFormat';
 import { demoProvider } from './providers/demo';
 import { Lighting } from './render/Lighting';
 import { Harbor } from './render/Harbor';
+import { Ferry } from './render/Ferry';
 import { MapCamera } from './render/Camera';
 import { AircraftFleet, ObservedFleet } from './render/Aircraft';
 import { RenderFrame } from './render/RenderFrame';
 import { PlaceLabels } from './render/Labels';
+import { planeModels } from './render/planeModel';
 import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
 import { useAircraftFeed, type TrafficMode } from './traffic/client';
@@ -56,6 +58,7 @@ function App() {
   const demo = useMemo(() => demoProvider(airport), [airport]);
   const [selected, select] = useState('');
   const [following, follow] = useState('');
+  const [ambient, setAmbient] = useState(false);
   const [orbit, setOrbit] = useState(false);
   const [credits, setCredits] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -75,7 +78,10 @@ function App() {
   const environmentClock = preset?.at ?? clock;
   const weather = preset ? preset.weather : metar;
   const environment = environmentAt(environmentClock, weather);
+  const experience = useRef<HTMLElement>(null);
+  const enteredFullscreen = useRef(false);
   const map = useRef<HTMLDivElement>(null);
+  const aircraftLabel = useRef<HTMLSpanElement>(null);
   const compass = useRef<HTMLSpanElement>(null);
   const elements = useRef<(HTMLSpanElement | null)[]>([]);
   const feed = useAircraftFeed(airport.origin, trafficMode);
@@ -83,6 +89,7 @@ function App() {
   const ids = demoMode ? demo.ids : feed.ids;
   const aircraftCredit = trafficMode === 'live' && aircraftCredits.find(source => ids.some(id => id.startsWith(source.prefix)));
   const selectedId = ids.includes(selected) ? selected : '';
+  const demoModel = demoMode && selectedId ? planeModels[ids.indexOf(selectedId) % planeModels.length] : null;
   const observation = feed.engine.measured(selectedId, feed.now);
   const detail = demoMode ? demo.sample(selectedId, 21)?.callsign : observation?.callsign ?? observation?.id;
   const status = demoMode || (trafficMode === 'fixture' && feed.health === 'ready') ? 'Demo'
@@ -143,7 +150,38 @@ function App() {
     };
   }, []);
 
-  return <main className="experience">
+  const exitAmbient = useCallback(() => {
+    setAmbient(false);
+    if (document.fullscreenElement === experience.current) void document.exitFullscreen().catch(() => {});
+  }, []);
+  useEffect(() => {
+    function onFullscreenChange() {
+      if (document.fullscreenElement === experience.current) enteredFullscreen.current = true;
+      else if (enteredFullscreen.current) {
+        enteredFullscreen.current = false;
+        setAmbient(false);
+      }
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape' && ambient) exitAmbient();
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [ambient, exitAmbient]);
+
+  function toggleAmbient() {
+    if (ambient) { exitAmbient(); return; }
+    setCredits(false);
+    setRadioOpen(false);
+    setAmbient(true);
+    void experience.current?.requestFullscreen?.().catch(() => {});
+  }
+
+  return <main ref={experience} className="experience" data-ambient={ambient}>
     <div ref={map} className="map" role="region" aria-label="Interactive airport map" tabIndex={0}
       onPointerDown={event => event.currentTarget.focus({preventScroll:true})}
       onKeyDown={event => {
@@ -160,18 +198,22 @@ function App() {
           }} camera={{ near: .5, far: 35000, position: [-3100,7200,4800] }}
           fallback={<Fallback />}>
           <Lighting environment={environment} low={low} />
-          <Harbor model={mesh} low={low} environment={environment} />
+          <Harbor model={mesh} low={low} environment={environment} reduced={reduced} />
+          <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
-          {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} />
+          {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} />
             : <ObservedFleet provider={feed.engine} ids={ids} select={choose} selected={selectedId} />}
-          <PlaceLabels airport={airport} elements={elements} />
+          <PlaceLabels airport={airport} elements={elements} provider={demoMode ? demo : feed.engine}
+            selected={selectedId} reduced={reduced} trackElement={aircraftLabel} />
           <RenderFrame />
         </Canvas>
       </MapBoundary>}
     </div>
     <div className="place-labels" aria-hidden="true">{airport.places.map(({name}, index) =>
-      <span key={name} ref={node => { elements.current[index] = node; }} hidden>{name}</span>)}</div>
+      <span key={name} ref={node => { elements.current[index] = node; }} hidden>{name}</span>)}
+      <span className="track-label" ref={aircraftLabel} hidden>{detail}</span>
+    </div>
     <div className="shade" />
     {environment.precipitation && <div className="precipitation" data-kind={environment.precipitation} aria-hidden="true"
       style={{ '--drift': (Math.sin((environment.windFrom ?? 0) * Math.PI / 180) * environment.wind * -22) + 'px' } as React.CSSProperties} />}
@@ -203,6 +245,9 @@ function App() {
           interrupt(); setOrbit(!orbit);
         }}><Icon name="orbit" /></button>
         <button title="Reset view" aria-label="Reset view" onClick={() => move('home')}><Icon name="home" /></button>
+        <button className="ambient-toggle" title={ambient ? 'Exit ambient view' : 'Ambient view'}
+          aria-label={ambient ? 'Exit ambient view' : 'Ambient view'} aria-pressed={ambient}
+          onClick={toggleAmbient}><Icon name={ambient ? 'close' : 'ambient'} /></button>
       </div>
     </nav>
     <RadioDock provider={radio} expanded={radioOpen} toggle={() => {
@@ -212,7 +257,7 @@ function App() {
     {detail && <aside className="aircraft-detail" aria-label="Selected aircraft">
       <div><strong>{detail}</strong>
         {aircraftCredit && <small><a href={aircraftCredit.url}>{aircraftCredit.label}</a></small>}
-        <small>{demoMode ? 'Simulated aircraft' : [
+        <small>{demoMode ? 'Simulated aircraft · ' + demoModel?.name : [
           trafficMode === 'fixture' ? 'Fixture' : observation?.method.toUpperCase(),
           positionAge !== undefined ? (stale ? 'Stale · ' : '') + Math.floor(positionAge / 1000) + ' s old' : null,
           observation?.groundState === 'ground' ? 'On ground' : observation?.altitude
@@ -231,7 +276,7 @@ function App() {
     {credits && <aside className="credits">
       <strong>About this model</strong>
       <p>Build <code title={buildCommit}>{buildCommit.slice(0, 12)}</code></p>
-      <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. For exploration only.</p>
+      <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. The harbor ferry is decorative. For exploration only.</p>
       <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
       <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
       <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>

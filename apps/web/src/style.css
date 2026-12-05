@@ -578,3 +578,51 @@ footer a+a { margin-left:8px; }
   .precipitation::before { opacity:.085; }
   .precipitation[data-kind="snow"]::before,.precipitation[data-kind="ice"]::before { opacity:.2; }
 }
+
+.aircraft-detail small {
+  font-size:10px;
+  line-height:1.4;
+  letter-spacing:.025em;
+}
+
+.aircraft-detail button:first-of-type {
+  border:1px solid var(--border);
+  border-radius:7px;
+  color:var(--gold);
+  font-size:12px;
+}
+
+.place-labels .track-label {
+  color:#f9dfac;
+  border-color:#f4d79f80;
+  font-weight:650;
+}
+
+.experience[data-ambient=true] .identity,
+.experience[data-ambient=true] .weather,
+.experience[data-ambient=true] .chooser,
+.experience[data-ambient=true] .place-labels,
+.experience[data-ambient=true] .shade,
+.experience[data-ambient=true] .controls button:not(.ambient-toggle),
+.experience[data-ambient=true] .radio,
+.experience[data-ambient=true] .aircraft-detail,
+.experience[data-ambient=true] footer button {
+  display:none;
+}
+
+.experience[data-ambient=true] footer {
+  background:var(--glass);
+  padding:5px 8px;
+  border-radius:6px;
+}
+
+.experience[data-ambient=true] .rail .ambient-toggle {
+  border:0;
+}
+
+@media(max-width:370px) {
+  .aircraft-detail {
+    gap:3px;
+    padding-left:9px;
+  }
+}

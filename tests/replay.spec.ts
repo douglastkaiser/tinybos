@@ -2,6 +2,7 @@ import { devices, expect, test } from '@playwright/test';
 import { normalizeAdsbLol } from '../apps/api/src/provider';
 import { replayFrame } from '../apps/api/src/replay';
 import type { AircraftSnapshot } from '../packages/contracts/aircraft';
+import { observedPlane } from '../apps/web/src/render/planeModel';
 
 test('120-track scene follows a stable ID through interruption, recovery, and removal', async ({ page, request }) => {
   await page.setViewportSize({ width: 1120, height: 720 });
@@ -83,16 +84,21 @@ test.describe('emulated touch fixture preview', () => {
       v: 1, epoch: 'browser-portrait', sequence: 0, mode: 'fixture', health: 'ready',
       lastSuccessAtMs: now, lastValidPositionAtMs: now - 400, tracks,
     };
-    await page.route('**/api/v1/state', route => route.fulfill({ json: state }));
-    await page.goto('/');
-    await expect(page.getByRole('combobox').locator('option')).toHaveCount(121);
+    let populated = false;
+    await page.route('**/api/v1/state', route =>
+      route.fulfill({ json: populated ? { ...state, sequence: 1 } : { ...state, tracks: [] } }));
+    await page.goto('/?environment=day');
     const canvas = page.locator('canvas[data-rendered]');
     await expect(canvas).toBeVisible();
+    const initialTriangles = Number(await canvas.getAttribute('data-triangles'));
+    populated = true;
+    await expect(page.getByRole('combobox').locator('option')).toHaveCount(121);
+    const fleetTriangles = tracks.length * observedPlane.attributes.position.count / 3;
+    await expect(canvas).toHaveAttribute('data-triangles', String(initialTriangles + fleetTriangles));
     const statistics = await canvas.evaluate(node => ({
       calls: Number(node.getAttribute('data-draw-calls')),
       triangles: Number(node.getAttribute('data-triangles')),
     }));
-    expect(statistics.triangles).toBeGreaterThanOrEqual(149_000);
     expect(statistics.triangles).toBeLessThanOrEqual(150_000);
     expect(statistics.calls).toBeLessThanOrEqual(120);
     console.log('120-track portrait fixture scene', statistics);

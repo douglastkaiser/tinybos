@@ -1,5 +1,5 @@
 import { MeshoptEncoder } from 'meshoptimizer/encoder';
-import { type AirportMesh, coordinateScale, lightKinds, meshMagic, vertexStride } from './meshFormat';
+import { type AirportMesh, batchKinds, coordinateScale, lightKinds, meshMagic, vertexStride } from './meshFormat';
 
 export async function encodeMesh(model: AirportMesh) {
   await MeshoptEncoder.ready;
@@ -35,7 +35,7 @@ export async function encodeMesh(model: AirportMesh) {
     batch.writeUInt32LE(indices.length, 4);
     batch.writeUInt32LE(vertexData.length, 8);
     batch.writeUInt32LE(indexData.length, 12);
-    batch.writeUInt32LE(Number(name === 'structures'), 16);
+    batch.writeUInt32LE(batchKinds.indexOf(name), 16);
     chunks.push(batch, vertexData, indexData);
   }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BufferGeometry, Float32BufferAttribute } from 'three';
 import { encodeMesh } from './encodeMesh';
-import { decodeMesh } from './meshFormat';
+import { batchKinds, decodeMesh } from './meshFormat';
 
 test('mesh encoding preserves material groups and geometry within the position quantization bound', async () => {
   const coordinates = [1200.125, 3.22, -1550.125, 1201, 3.22, -1550.125, 1201, 3.22, -1549.25];
@@ -12,10 +12,10 @@ test('mesh encoding preserves material groups and geometry within the position q
     .setAttribute('color', new Float32BufferAttribute([.5,.2,.8,.5,.2,.8,.5,.2,.8], 3))
     .setIndex([0,1,2]);
   const lights = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([1,2,3],3));
-  const packed = await encodeMesh({geometry:[{name:'ground',geometry}],lights:{ runway: lights, taxi: lights, terminal: lights }});
+  const packed = await encodeMesh({geometry:batchKinds.map(name => ({name, geometry})),lights:{ runway: lights, taxi: lights, terminal: lights }});
   const decoded = await decodeMesh(Uint8Array.from(packed).buffer);
   const result = decoded.geometry[0];
-  assert.equal(result.name,'ground');
+  assert.deepEqual(decoded.geometry.map(batch => batch.name), batchKinds);
   const positions = result.geometry.getAttribute('position');
   for (let vertex = 0; vertex < 3; vertex++) {
     const index = result.geometry.index!.getX(vertex);

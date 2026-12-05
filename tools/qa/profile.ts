@@ -23,7 +23,7 @@ try {
       });
       observer.observe(document,{subtree:true,attributes:true,attributeFilter:['data-rendered']});
     });
-    await page.goto(new URL(portrait ? '?quality=low' : '', url).href);
+    await page.goto(new URL(portrait ? '?quality=low&environment=day' : '?environment=day', url).href);
     await page.locator('canvas[data-rendered]').waitFor({timeout:90_000});
     const startup = await page.evaluate(() => {
       const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
@@ -42,14 +42,15 @@ try {
     await page.emulateMedia({reducedMotion:'no-preference'});
     const frame = await page.evaluate(async () => {
       const samples: number[] = [];
+      for (let i = 0; i < 4; i++) await new Promise<number>(requestAnimationFrame);
       let previous = await new Promise<number>(requestAnimationFrame);
-      while (samples.length < 12) {
+      while (samples.length < 24) {
         const now = await new Promise<number>(requestAnimationFrame);
         samples.push(now - previous);
         previous = now;
       }
       samples.sort((a,b) => a-b);
-      return {p50:Math.round((samples[5]+samples[6])/2), p95:Math.round(samples[11])};
+      return {p50:Math.round((samples[11]+samples[12])/2), p95:Math.round(samples[22])};
     });
     console.log(JSON.stringify({mode,...startup,frame}));
     await page.close();

@@ -3,10 +3,12 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { localFrame, type LonLat } from '../../../../packages/geo/enu';
 import type { Airport, Layer } from '../geo/airport';
 import { detailBuilder } from './terminalDetail';
+import { terminalRoof } from './roof';
+import type { BatchKind } from '../geo/meshFormat';
 
 const palettes: Record<Layer, string> = {
-  land: '#829071', park: '#708761', apron: '#c8bdab', terminal: '#d4c9b3',
-  building: '#9b9e8b', tower: '#d8cdb3', road: '#888b79', taxi: '#7e7f75',
+  land: '#87947b', park: '#72886d', apron: '#cebfac', terminal: '#ccc7b7',
+  building: '#a3a398', tower: '#d8cdb3', road: '#828779', taxi: '#7a7f7e',
 };
 
 function polygon(rings: T.Vector2[][], height: number, depth = 0) {
@@ -32,16 +34,18 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     const [x,,z] = project([lon,lat] as LonLat);
     return new T.Vector2(x, -z);
   };
-  const batches = new Map<string, T.BufferGeometry[]>();
-  function add(geometry: T.BufferGeometry, color: string, bucket = 'ground', tone = 1) {
+  const batches = new Map<BatchKind, T.BufferGeometry[]>();
+  function add(geometry: T.BufferGeometry, color: string, bucket: BatchKind = 'ground', tone = 1) {
     const flat = geometry.index ? geometry.toNonIndexed() : geometry;
     if (geometry !== flat) geometry.dispose();
     flat.deleteAttribute('uv');
     const base = new T.Color(color).multiplyScalar(tone);
+    const gradient = flat.getAttribute('color');
     const colors = new Float32Array(flat.attributes.position.count * 3);
     for (let i = 0; i < flat.attributes.position.count; i++) {
-      const light = flat.attributes.normal.getY(i) > .5 ? 1 : .74;
-      colors.set([base.r * light, base.g * light, base.b * light], i * 3);
+      const light = flat.attributes.normal.getY(i) > .5 || bucket === 'glazing' ? 1 : .82;
+      const brightness = light * (gradient ? gradient.getX(i) : 1);
+      colors.set([base.r * brightness, base.g * brightness, base.b * brightness], i * 3);
     }
     flat.setAttribute('color', new T.BufferAttribute(colors, 3));
     const batch = batches.get(bucket) ?? [];
@@ -57,8 +61,8 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     const rings = feature.coordinates.map(points => points.map(planar));
     const points = rings[0];
     const peripheral = points[0].lengthSq() > 2250 ** 2;
-    if (peripheral && feature.layer === 'road' && (feature.width ?? 0) < (lowQuality ? 8 : 6)) continue;
-    if (peripheral && feature.layer === 'building' && (feature.height ?? 0) < (lowQuality ? 18 : 8)) continue;
+    if (peripheral && feature.layer === 'road' && (feature.width ?? 0) < (lowQuality ? 9 : 6)) continue;
+    if (peripheral && feature.layer === 'building' && (feature.height ?? 0) < (lowQuality ? 24 : 8)) continue;
     if (feature.layer === 'taxi' || feature.layer === 'road') {
       const taxi = feature.layer === 'taxi';
       const width = feature.width ?? 5;
@@ -93,11 +97,13 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     if (layer === 'land') {
       add(polygon(rings, -7, 7), palettes.land);
     } else if (layer === 'apron' || layer === 'park') {
-      add(polygon(rings, layer === 'park' ? .5 : 1.6), palettes[layer], 'ground', tone);
+      add(polygon(rings, layer === 'park' ? .5 : 1.6), palettes[layer], layer === 'apron' ? 'apron' : 'ground', tone);
     } else {
       const red = feature.name === 'Terminal E';
-      const height = layer === 'terminal' ? (red ? 34 : 26) : feature.height ?? 9;
-      if (!peripheral || layer === 'terminal' || layer === 'tower') {
+      const passengerTerminal = layer === 'terminal' && feature.name?.startsWith('Terminal ');
+      const customHouse = feature.id === 'way/29719177';
+      const height = passengerTerminal ? (red ? 26 : 23) : feature.height ?? 9;
+      if ((!peripheral && !lowQuality) || layer === 'terminal' || layer === 'tower') {
         const shift = layer === 'terminal' || layer === 'tower' ? 25 : 6;
         const shadow = rings.map(ring => ring.map(point => point.clone().add(new T.Vector2(shift, -shift*.65))));
         add(polygon(shadow, 2.54), layer === 'terminal' || layer === 'tower' ? '#838779' : '#7c8270', 'ground');
@@ -109,14 +115,33 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
       if (layer === 'tower') {
         detail.tower(points);
       } else {
-        const material = red ? '#b8a593' : palettes[layer];
-        add(polygon(rings, 2.7, height), material, 'structures', tone);
-        if (layer === 'terminal') {
-          add(polygon(rings, height + 2.73), red ? '#b64937' : '#e1d4ba', 'structures');
+        const material = customHouse ? '#c5b8a0' : red ? '#ac9c90' : palettes[layer];
+        add(polygon(rings, 2.7, customHouse ? 109 : height - (passengerTerminal ? 1.5 : 0)), material, 'structures', tone);
+        if (passengerTerminal) {
+          for (const roof of terminalRoof(rings, height + 2.7, red)) add(roof.geometry, roof.color, 'structures');
           detail.terminal(points, height + 2.7, red, lowQuality);
+        } else if (customHouse) {
+          detail.customHouse(points, height + 2.7);
+        } else if (feature.name === 'Signature Aviation') {
+          detail.hangar(points, height + 2.7);
         }
       }
     }
+  }
+
+  // Original, simplified granite bastions. The center is on the mapped
+  // Castle Island headland. The existing shoreline and paths stay in place.
+  if (airport.code === 'KBOS') {
+    const fort = planar([-71.01167, 42.33806]);
+    const outline = Array.from({ length: 5 }, (_, side) => {
+      const bearing = .22 + side * Math.PI * 2 / 5;
+      return [[-.24, 62], [-.17, 76], [0, 84], [.17, 76], [.24, 62]].map(([offset, radius]) =>
+        fort.clone().add(new T.Vector2(Math.cos(bearing + offset), Math.sin(bearing + offset)).multiplyScalar(radius)));
+    }).flat();
+    const inset = outline.map(point => point.clone().lerp(fort, .18));
+    add(polygon([outline], .4, 4), '#a09e86', 'structures');
+    add(polygon([outline, inset], 4.4, 6.2), '#b4ad98', 'structures');
+    add(polygon([inset], 4.44), '#788c6c', 'structures');
   }
 
   for (const runway of airport.runways) {
