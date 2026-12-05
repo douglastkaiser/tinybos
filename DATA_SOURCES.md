@@ -73,6 +73,8 @@ The public build offers an ordinary link to the Boston directory. Local QA can u
 
 ## Flight information, weather, transit and airport status
 
+The M2.9 production weather rollout covers NOAA Aviation Weather Center KBOS observations on `/api/v1/weather`. Keep the provider timestamp and NOAA attribution through the shared weather contract. The aircraft WebSocket readiness work uses synthetic replay data. Existing permission requirements apply independently to public aircraft, MassDOT transit and restricted ATC audio.
+
 | Source | Integration | Rights and limits |
 | --- | --- | --- |
 | **Massport live flight information** | [Public flight status](https://www.massport.com/logan-airport/flights/flight-status) and [WebFIDS](https://webfids.massport.com/) provide airport-facing status views. Verify status timestamp, codeshares, gate semantics and data owner if onboarding a feed. | No documented public, reusable JSON API, rate limit, price, latency SLA or display license verified. Link out and request a Massport-approved FIDS feed or license from its supplier. Use an approved FlightAware plan as an enrichment option. Do not build against private website endpoints. |

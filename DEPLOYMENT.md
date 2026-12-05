@@ -39,7 +39,35 @@ TINYBOS_API_PROXY=http://127.0.0.1:8787 pnpm preview --outDir dist-replay --port
 
 Open http://localhost:4174. The Fastify server periodically exercises delayed responses and recovery. `pnpm test:replay` starts both services for Chromium, drives network interruption and recovery, and verifies a 120-aircraft scene. Its output goes to `dist-replay`. Pages uploads `dist` with the standalone demo.
 
-## M2.6 weather-only activation
+## M2.9 Cloudflare Workers Free rollout
+
+Cloudflare Workers Free with SQLite-backed Durable Objects is the preferred production backend. Fastify remains the local and portable backend. Pages continues to use the existing verified Direct Upload workflow. The planned production Worker route is exactly `tinybos.com/api/v1/weather`.
+
+Confirm the account's Workers Free plan, current usage, and available headroom with the owner or ChatGPT Work before deploying. Keep fixture, staging and production namespaces separate. Obtain scoped Worker and zone route access. The existing Pages upload credential only needs Pages access. Activate `TINYBOS_WEATHER_ENABLED=1` after the weather endpoint serves valid NOAA observations. Verify the KBOS timestamp, source link and Demo traffic in the production browser.
+
+### Weather release and rollback
+
+1. Run `pnpm exec tsx --test tests/weather-worker.test.ts` and `pnpm exec wrangler deploy --dry-run --config deploy/workers/wrangler.weather.jsonc`. The local test intercepts all provider fetches. The default deploy config has ingestion off. `--env staging` uses its own Worker and namespace without an apex route. Preview URLs are disabled. Confirm name and route ownership before deploying.
+2. With scoped approval, deploy the production config using Wrangler and set `WEATHER_PROVIDER=noaa`, `WEATHER_APPROVAL_REF` and `WEATHER_APPROVAL_EXPIRES` as deployment bindings. Use an opaque approval reference and an explicit UTC expiry in `YYYY-MM-DDTHH:mm:ssZ` format. Record overrides in the approved deployment configuration so subsequent releases use the same authorization. Confirm `WEATHER_ATTEMPTS_PER_DAY` is within the account's assigned budget. The fifteen-minute Cron Trigger arms or repairs the singleton alarm. The alarm reserves at most one attempt per five minutes, even when the site has no visitors. Missed intervals do not trigger catch-up requests.
+3. Get the queryless `https://tinybos.com/api/v1/weather` and compare `observation.observedAtMs` to NOAA. Confirm HEAD has an empty body, write methods return 405 and Pages navigation and other feed routes retain their prior behavior. Cloudflare includes query strings in route matching, so the exact route leaves query variants on the existing Pages path. Confirm a warm edge response, TTL expiry, alarm timing and error counters in the approved account. Review with Work before proceeding.
+4. Have the authorized operator set `TINYBOS_WEATHER_ENABLED=1` in GitHub Actions and dispatch `ci.yml` from `main`. Verify the published build and the Boston weather readout. Leave aircraft and transit build flags off.
+5. To stop NOAA polling, redeploy the weather Worker with `WEATHER_PROVIDER=off`. Its next scheduled event and any pending alarm return without reserving or rearming. The edge checks the switch before reading its 60-second regional cache. To remove the API route, detach only `tinybos.com/api/v1/weather`. Clear the frontend flag and dispatch the existing workflow or promote the known-good Pages deployment. Use a schema-compatible Worker revision for code rollback. Preserve the Durable Object namespace and quota ledger.
+
+The weather object keeps one normalized observation and one compact ledger. Hourly quota buckets roll off only when the full bucket is outside the last 24 hours, which conservatively retains attempts for up to an extra hour. A valid report is marked stale in the browser after 90 minutes and expires after three hours. The object clears an expired persisted report on the next polling attempt. A bounded provider timeout, persisted Retry-After and a fixed singleton key keep outage traffic and stored data bounded.
+
+| Resource | Workers Free allowance | Rollout planning and exhaustion behavior |
+| --- | ---: | --- |
+| Worker requests | 100,000/day | Regional cache hits still invoke the Worker. Upgrades and reconnects each count. Cloudflare can return error 1027 after exhaustion. Keep the exact API route as the only production Worker route. |
+| Durable Object requests | 100,000/day | Count cache misses reaching the object, alarm invocations including retries, and socket upgrades. Incoming application messages meter at 20:1. Outgoing messages and protocol pings have no per-message charge. If the object is unavailable, use eligible cached weather or fall back to local solar lighting. |
+| Durable Object duration | 13,000 GB-s/day | At Cloudflare's 0.128 GB allocation, one object continuously active for 24 hours would consume about 11,059 GB-s. Measure active wall time including pending I/O. When fixture invocations fail, recover with backoff and a full snapshot. |
+| SQLite row reads | 5 million/day | Count rows scanned, queries on cold starts and quota checks. Once ledger reads fail, suspend dependent acquisitions. |
+| SQLite row writes | 100,000/day | Count reservations, snapshot changes, each alarm scheduling write, index changes and deleted rows. Skip the upstream request if the reservation cannot be persisted. |
+| SQLite storage | 5 GB/account | Retain bounded feed state. If storage rejects writes, suspend acquisition and preserve the quota ledger for diagnosis. |
+| Edge CPU, memory and subrequests | 10 ms CPU per HTTP invocation, 128 MB memory, 50 subrequests per request | Keep edge work to routing and cached delivery. Cloudflare can terminate over-limit invocations. Pages continues to serve the static frontend. |
+
+Daily limits reset at midnight UTC and are shared with other deployments in the account. A five-minute weather schedule allows 288 scheduled attempts per day. One reservation and one alarm scheduling write per attempt would use 576 writes before snapshot changes, retries and cleanup. A five-second fixture schedule could consume 17,280 alarms in a day with continuous demand. Model snapshot bytes per viewer, connection churn, incoming messages, handler CPU and active duration separately. Hosted analytics and local load tests measure different parts of this budget. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Alarms](https://developers.cloudflare.com/durable-objects/api/alarms/)
+
+## Portable Fly weather activation reference
 
 The weather launch uses the existing origin and keeps aircraft and radio in their Demo and directory-link modes. The Boston clock and solar lighting already run in the standalone app. Weather adds observed KBOS conditions to the readout and drives illustrative cloud, visibility, precipitation and wind effects.
 
@@ -62,7 +90,7 @@ The weather launch uses the existing origin and keeps aircraft and radio in thei
 6. At launch, inspect Fly usage and metrics plus Cloudflare Worker analytics for requests, errors and origin traffic. Check CPU, memory, restarts, failed health checks, NOAA observation age and Fly egress daily in the first week. Use organization spend notifications where supported. If configurable alerts are unavailable, name an owner for manual review. Use $4.50 projected Fly spend, $12 projected total spend, and 75,000 Worker requests/day as review thresholds. Confirm the account's alert settings and any existing charges before calling billing controls verified. Alerting is independent of rollback.
 7. To stop delivery, restore the prior Pages build or clear the weather build variable and redeploy. Remove the weather Worker route and set `WEATHER_PROVIDER=off` if ingestion must stop. Allow up to 60 seconds for any cached response and verify the interruption on the public URL. Preserve the quota volume. Shut down the Machine only if needed, as that stops all origin feeds and leaves storage billable.
 
-## Preferred backend and controls
+## Portable Fastify hosting and controls
 
 Use Fly.io for the initial Fastify backend, subject to provisioning approval. Start in `iad` with one `shared-cpu-1x` Machine, 512 MB RAM and one 1 GB `tinybos_data` volume at `/var/data`. The local container uses the pinned Node and pnpm versions, a frozen install, `HOST=0.0.0.0 PORT=8787 pnpm api` and `/api/v1/health`. The [Dockerfile](deploy/fly/Dockerfile) starts the application as the unprivileged `node` user. The [Fly config](deploy/fly/fly.example.toml) defaults both upstreams to `off`, keeps Proxy autostop and autostart off, and uses a rolling deployment strategy. Standalone Pages retains Demo traffic and the LiveATC directory link. [Fly config reference](https://docs.fly.io/reference/configuration) · [Fly volume behavior](https://docs.fly.io/volumes/overview)
 
