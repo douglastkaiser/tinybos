@@ -23,6 +23,20 @@ export function normalizeSl1(payload: unknown, now: number): TransitVehicle[] {
   return [...latest.values()].slice(0, TRANSIT_MAX_VEHICLES);
 }
 
+export function transitSnapshot(source: TransitSnapshot['source'], vehicles: TransitVehicle[],
+  prior: TransitSnapshot | null, receivedAtMs: number): TransitSnapshot {
+  const previous = new Map(prior?.vehicles.map(vehicle => [vehicle.id, vehicle]));
+  return { source, receivedAtMs, vehicles: vehicles.map(vehicle => {
+    const before = previous.get(vehicle.id);
+    // A regressed fix must not move a model, and a missing fix removes it.
+    return !before || before.observedAtMs < vehicle.observedAtMs ? vehicle : before;
+  }) };
+}
+
+export function mbtaSl1Transport(key: string | undefined, fetcher = fetch) {
+  return jsonTransport(URL, key ? { 'x-api-key': key } : {}, fetcher);
+}
+
 export class TransitCache {
   private value: TransitSnapshot | null = null;
   private running = false;
@@ -55,13 +69,7 @@ export class TransitCache {
     try {
       const vehicles = await this.read(controller.signal, this.now());
       controller.signal.throwIfAborted();
-      const previous = new Map(this.value?.vehicles.map(vehicle => [vehicle.id, vehicle]));
-      const receivedAtMs = this.now();
-      this.value = { source: this.source, receivedAtMs, vehicles: vehicles.flatMap(vehicle => {
-        const before = previous.get(vehicle.id);
-        // A regressed fix must not move a model, and a missing fix removes it.
-        return !before || before.observedAtMs < vehicle.observedAtMs ? [vehicle] : [before];
-      }) };
+      this.value = transitSnapshot(this.source, vehicles, this.value, this.now());
     } catch (error) {
       if (!controller.signal.aborted || this.running) this.failures++;
       if (error instanceof ProviderError) {
@@ -107,6 +115,6 @@ export function transitRuntime(env: NodeJS.ProcessEnv) {
     throw new Error('MBTA delivery requires recorded license acceptance and a strong origin token');
   }
   const key = env.MBTA_API_KEY?.trim();
-  const request = jsonTransport(URL, key ? { 'x-api-key': key } : {});
+  const request = mbtaSl1Transport(key);
   return new TransitCache('mbta', async (signal, now) => normalizeSl1(await request(signal), now));
 }
