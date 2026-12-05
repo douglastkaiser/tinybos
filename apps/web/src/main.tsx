@@ -281,7 +281,7 @@ function App() {
       if (!radioOpen) choose('');
       setRadioOpen(!radioOpen);
     }} />
-    {aircraft && !ambient && <AircraftInspection key={selectedId} aircraft={aircraft} observation={observation}
+    {aircraft && !ambient && <AircraftInspection aircraft={aircraft} observation={observation}
       sample={demoMode ? (demoSample?.id === selectedId ? demoSample.sample : demo.sample(selectedId, 21)) : undefined}
       now={feed.now} paint={demo.profile(selectedId)?.paint ?? 'neutral'} following={following === selectedId}
       credit={trafficMode === 'live' ? aircraftCredits.find(source => selectedId.startsWith(source.prefix)) : undefined}

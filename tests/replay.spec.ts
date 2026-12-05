@@ -43,6 +43,13 @@ test('120-track scene follows a stable ID through interruption, recovery, and re
   await page.getByRole('searchbox').press('Enter');
   await expect(chooser).toHaveValue('fixture:f00000');
   await expect(page.getByText('Airbus A321neo · A21N')).toBeVisible();
+  const thumbnail = page.locator('canvas[data-preview-rendered]');
+  await expect(thumbnail).toBeVisible();
+  const previewCanvas = await thumbnail.elementHandle();
+  await chooser.selectOption({ label: 'REPLAY019' });
+  await expect(page.getByText('Aircraft type unknown')).toBeVisible();
+  expect(await previewCanvas?.evaluate(node => node.isConnected)).toBe(true);
+  await chooser.selectOption({ label: 'REPLAY001' });
   await expect(page.locator('aside time')).toContainText('UTC');
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Stop following' })).toBeVisible();
