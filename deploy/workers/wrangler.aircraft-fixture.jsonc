@@ -1,0 +1,16 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tinybos-aircraft-fixture",
+  "main": "aircraft-fixture.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [],
+  "vars": {
+    "AIRCRAFT_FIXTURE": "off",
+    "FIXTURE_ATTEMPTS_PER_DAY": "300",
+    "FIXTURE_MAX_VIEWERS": "100"
+  },
+  "durable_objects": { "bindings": [{ "name": "AIRCRAFT", "class_name": "AircraftFixture" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AircraftFixture"] }]
+}

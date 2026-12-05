@@ -67,6 +67,25 @@ The weather object keeps one normalized observation and one compact ledger. Hour
 
 Daily limits reset at midnight UTC and are shared with other deployments in the account. A five-minute weather schedule allows 288 scheduled attempts per day. One reservation and one alarm scheduling write per attempt would use 576 writes before snapshot changes, retries and cleanup. A five-second fixture schedule could consume 17,280 alarms in a day with continuous demand. Model snapshot bytes per viewer, connection churn, incoming messages, handler CPU and active duration separately. Hosted analytics and local load tests measure different parts of this budget. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/) · [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) · [Alarms](https://developers.cloudflare.com/durable-objects/api/alarms/)
 
+### Aircraft fixture verification
+
+Run `pnpm exec tsx --test tests/aircraft-worker.test.ts` for the local workerd load and persistence checks. Draft the hosted fixture release with `pnpm exec wrangler deploy --dry-run --config deploy/workers/wrangler.aircraft-fixture.jsonc`. The config starts off and has no public hostname. With separate approval, place the fixture behind an operator-only route in an approved nonproduction environment. Set `AIRCRAFT_FIXTURE=on`, `FIXTURE_APPROVAL_REF` and the UTC `FIXTURE_APPROVAL_EXPIRES` binding. Store `FIXTURE_TOKEN` as a Wrangler secret. Use a separate token of 32–128 characters. No token belongs in URLs or frontend builds.
+
+An operator client connects to `/fixture/aircraft` with the bearer token in the upgrade headers. The socket emits full JSON snapshots. Acknowledge the held frame with `ack:<sequence>`, send `pause` on hide and reconnect on return. Keep no queued client updates during disconnection. `/fixture/metrics` uses the same token and reports only the active connection count, reserved attempts, snapshot sequence and next due time. Reconnect with backoff on admission or quota rejection. Turn the fixture off after the run.
+
+The default test budget allows 100 connections and 300 source attempts in a rolling day. Raising the cap for a 1,000-client burst requires enough account headroom and approval for the test window. Before running a hosted sample, record baseline usage, keep the client connection churn bounded, and capture alarm jitter, CPU, active duration, reads, writes, outbound bytes and disconnects during the same window. The per-frame protocol spends up to one application message per viewer per update. Free-plan exhaustion can interrupt the stream or cache before the application sees the error.
+
+| Continuous viewers at a five-second cadence | Initial Worker upgrades | DO requests/day with one ACK per frame, before reconnections | Raw JSON payload/day at 51.5 kB per frame |
+| ---: | ---: | ---: | ---: |
+| 1 | 1 | 18,145 | 0.89 GB |
+| 10 | 10 | 25,930 | 8.90 GB |
+| 100 | 100 | 103,780 | 89.0 GB |
+| 1,000 | 1,000 | 882,280 | 890 GB |
+
+The model counts 17,280 baseline alarm invocations plus upgrades and incoming ACKs at 20:1. It excludes metrics reads, short lease wakes, retries and other account traffic. Three regular writes per acquisition would use 51,840 rows/day before initialization and cleanup. Budget for additional alarms when leases expire, and verify actual SQL metering for receipt state. At the Work model's 350 ms active wall time per baseline alarm, acquisition would use about 774 GB-s/day before WebSocket message handlers, connection churn and fan-out. Worker CPU and Durable Object CPU need separate hosted measurements. Payload estimates exclude WebSocket framing, TLS and any negotiated compression. Use the table to plan burst tests. The 100 and 1,000 sustained-viewer scenarios exceed the DO request allowance under this ACK pattern. [Work handoff](https://github.com/douglastkaiser/tinybos/pull/10) · [Cloudflare Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
+
+SL1 staging uses `deploy/workers/wrangler.transit.jsonc` and has no hostname or production entry. Its tests use local synthetic responses. License acceptance and separately approved routing are required for any future MBTA deployment.
+
 ## Portable Fly weather activation reference
 
 The weather launch uses the existing origin and keeps aircraft and radio in their Demo and directory-link modes. The Boston clock and solar lighting already run in the standalone app. Weather adds observed KBOS conditions to the readout and drives illustrative cloud, visibility, precipitation and wind effects.
