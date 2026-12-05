@@ -17,7 +17,9 @@ export function useTransit(source: TransitSnapshot['source'] | null, shown: bool
     let timer: ReturnType<typeof setTimeout>;
     const updateClock = setInterval(() => setNow(Date.now()), 5000);
     let consecutive = false;
+    let first = true;
     async function poll() {
+      let delay = TRANSIT_POLL_MS;
       setNow(Date.now());
       try {
         const reply = await fetch('/api/v1/transit', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
@@ -27,7 +29,12 @@ export function useTransit(source: TransitSnapshot['source'] | null, shown: bool
         const data: unknown = await reply.json();
         if (controller.signal.aborted) return;
         const next = record(data) ? data.snapshot : undefined;
-        if (next === null) { setSamples(null); consecutive = false; }
+        if (next === null) {
+          setSamples(null);
+          consecutive = false;
+          // The first read may have just started a cold Durable Object alarm.
+          if (first && reply.headers.get('x-tinybos-transit') !== 'disabled') delay = 5000;
+        }
         else if (isTransitSnapshot(next) && next.source === source && next.receivedAtMs <= Date.now() + TRANSIT_POLL_MS) {
           const animateFromMs = Date.now();
           const continuous = consecutive;
@@ -43,7 +50,8 @@ export function useTransit(source: TransitSnapshot['source'] | null, shown: bool
       } catch {
         consecutive = false;
       } finally {
-        if (!controller.signal.aborted) timer = setTimeout(poll, TRANSIT_POLL_MS);
+        first = false;
+        if (!controller.signal.aborted) timer = setTimeout(poll, delay);
       }
     }
     void poll();

@@ -43,7 +43,7 @@ test('SL1 shows measured age and stops requests while hidden or off', async ({ p
 
 for (const form of [
   { name: 'desktop', options: { viewport: { width: 1440, height: 900 } } },
-  { name: 'mobile', options: { ...devices['iPhone 13'] } },
+  { name: 'mobile', options: { ...devices['iPhone 13'], viewport: { width: 390, height: 844 } } },
 ]) {
   test('capture fixture SL1 on ' + form.name, async ({ browser, baseURL }, info) => {
     const page = await browser.newPage({ ...form.options, reducedMotion: 'reduce', deviceScaleFactor: 1 });
@@ -78,6 +78,13 @@ for (const form of [
       }
       await zoom.click();
       await zoom.click();
+      if (form.name === 'mobile') {
+        // Bring the terminal roads east of Terminal E clear of the control rail.
+        await page.mouse.move(viewport.width * .68, viewport.height * .47);
+        await page.mouse.down();
+        await page.mouse.move(viewport.width * .34, viewport.height * .40, { steps: 5 });
+        await page.mouse.up();
+      }
       await page.screenshot({ path: info.outputPath(form.name + '-sl1.png'), scale: 'css' });
     } finally {
       await page.close();
