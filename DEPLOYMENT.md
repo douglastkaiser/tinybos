@@ -75,6 +75,8 @@ An operator client connects to `/fixture/aircraft` with the bearer token in the 
 
 The default test budget allows 100 connections and 300 source attempts in a rolling day. Raising the cap for a 1,000-client burst requires enough account headroom and approval for the test window. Before running a hosted sample, record baseline usage, keep the client connection churn bounded, and capture alarm jitter, CPU, active duration, reads, writes, outbound bytes and disconnects during the same window. The per-frame protocol spends up to one application message per viewer per update. Free-plan exhaustion can interrupt the stream or cache before the application sees the error.
 
+One local run measured receiver spread of 0, 10, 91 and 1,325 ms at 1, 10, 100 and 1,000 simulated clients. The same run measured 5,000–5,004 ms between consecutive acquisitions. Full snapshots were about 51–52 kB of raw JSON. A gzip reference was 2.6–2.8 kB. Workerd tests also evict the object while preserving active sockets, reload the local Worker with new bindings, and restart the runtime over the same SQLite storage.
+
 | Continuous viewers at a five-second cadence | Initial Worker upgrades | DO requests/day with one ACK per frame, before reconnections | Raw JSON payload/day at 51.5 kB per frame |
 | ---: | ---: | ---: | ---: |
 | 1 | 1 | 18,145 | 0.89 GB |
@@ -111,7 +113,7 @@ The weather launch uses the existing origin and keeps aircraft and radio in thei
 
 ## Portable Fastify hosting and controls
 
-Use Fly.io for the initial Fastify backend, subject to provisioning approval. Start in `iad` with one `shared-cpu-1x` Machine, 512 MB RAM and one 1 GB `tinybos_data` volume at `/var/data`. The local container uses the pinned Node and pnpm versions, a frozen install, `HOST=0.0.0.0 PORT=8787 pnpm api` and `/api/v1/health`. The [Dockerfile](deploy/fly/Dockerfile) starts the application as the unprivileged `node` user. The [Fly config](deploy/fly/fly.example.toml) defaults both upstreams to `off`, keeps Proxy autostop and autostart off, and uses a rolling deployment strategy. Standalone Pages retains Demo traffic and the LiveATC directory link. [Fly config reference](https://docs.fly.io/reference/configuration) · [Fly volume behavior](https://docs.fly.io/volumes/overview)
+For a separately approved portable Fly.io deployment, start in `iad` with one `shared-cpu-1x` Machine, 512 MB RAM and one 1 GB `tinybos_data` volume at `/var/data`. The local container uses the pinned Node and pnpm versions, a frozen install, `HOST=0.0.0.0 PORT=8787 pnpm api` and `/api/v1/health`. The [Dockerfile](deploy/fly/Dockerfile) starts the application as the unprivileged `node` user. The [Fly config](deploy/fly/fly.example.toml) defaults both upstreams to `off`, keeps Proxy autostop and autostart off, and uses a rolling deployment strategy. Standalone Pages retains Demo traffic and the LiveATC directory link. [Fly config reference](https://docs.fly.io/reference/configuration) · [Fly volume behavior](https://docs.fly.io/volumes/overview)
 
 ### Local container
 

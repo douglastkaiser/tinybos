@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
-import { Miniflare, type WebSocket } from 'miniflare';
+import { Miniflare, type MiniflareOptions, type WebSocket } from 'miniflare';
 import { isSnapshot, type AircraftSnapshot } from '../packages/contracts/aircraft';
 
 const { outputFiles: [worker] } = await build({
@@ -18,10 +18,11 @@ const token = 'local-synthetic-fixture-test-token-only';
 const endpoint = 'http://tinybos.test';
 const headers = { authorization: 'Bearer ' + token };
 const upgrades = { ...headers, upgrade: 'websocket' };
+const scriptName = 'aircraft-fixture-test';
 
-function start(directory: string | undefined, attempts: number, viewers: number, expiry = Date.now() + 300_000) {
-  return new Miniflare({
-    cf: false, modules: true, script: worker.text, compatibilityDate: '2026-07-01',
+function options(directory: string | undefined, attempts: number, viewers: number, expiry = Date.now() + 300_000): MiniflareOptions {
+  return {
+    name: scriptName, cf: false, modules: true, script: worker.text, compatibilityDate: '2026-07-01',
     durableObjects: { AIRCRAFT: { className: 'AircraftFixture', useSQLite: true } },
     durableObjectsPersist: directory ?? false,
     bindings: {
@@ -29,7 +30,11 @@ function start(directory: string | undefined, attempts: number, viewers: number,
       FIXTURE_APPROVAL_EXPIRES: new Date(expiry).toISOString().replace(/\.\d{3}Z$/, 'Z'),
       FIXTURE_ATTEMPTS_PER_DAY: String(attempts), FIXTURE_MAX_VIEWERS: String(viewers),
     },
-  });
+  };
+}
+
+function start(directory: string | undefined, attempts: number, viewers: number, expiry?: number) {
+  return new Miniflare(options(directory, attempts, viewers, expiry));
 }
 
 const metrics = async (runtime: Miniflare) => {
@@ -115,16 +120,20 @@ test('one fixture acquisition per interval with full snapshots and bounded fan-o
   clients[0].socket.close();
 });
 
-test('slow and hidden viewers release demand, and reconnect after restart resynchronizes', { timeout: 45_000 }, async t => {
+test('hibernated sockets resume after eviction, and hidden or slow viewers release demand', { timeout: 45_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), 'tinybos-aircraft-ws-'));
-  let runtime = start(directory, 20, 2);
+  const runtime = start(directory, 20, 2);
   t.after(async () => {
     await runtime.dispose();
     await rm(directory, { recursive: true, force: true });
   });
   const slow = await connect(runtime, false);
   const visible = await connect(runtime);
-  const snapshot = await waitFor(() => visible.snapshots.find(value => value.sequence >= 2));
+  const initial = await waitFor(() => visible.snapshots.find(value => value.sequence >= 1));
+  await runtime.unsafeEvictDurableObject(scriptName, 'AircraftFixture', { name: 'synthetic-boston', webSockets: 'hibernate' });
+  const snapshot = await waitFor(() => visible.snapshots.find(value => value.sequence > initial.sequence));
+  assert.equal(snapshot.epoch, initial.epoch);
+  assert.equal(visible.closeCode(), 0);
   const scheduled = await metrics(runtime);
   assert.equal(slow.snapshots.length, 1);
   visible.socket.send('pause');
@@ -134,8 +143,7 @@ test('slow and hidden viewers release demand, and reconnect after restart resync
   await sleep(5300);
   assert.equal((await metrics(runtime)).attempts, idle.attempts);
 
-  await runtime.dispose();
-  runtime = start(directory, 20, 2);
+  await runtime.setOptions(options(directory, 19, 2));
   const reopened = await metrics(runtime);
   assert.equal(reopened.attempts, idle.attempts);
   assert.ok(reopened.nextPoll >= scheduled.nextPoll);
