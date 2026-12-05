@@ -5,6 +5,7 @@
   "compatibility_date": "2026-12-05",
   "workers_dev": false,
   "preview_urls": false,
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "routes": [{ "pattern": "tinybos.com/api/v1/transit", "zone_name": "tinybos.com" }],
   "vars": { "TRANSIT_SURFACE": "production", "TRANSIT_PROVIDER": "off", "TRANSIT_ATTEMPTS_PER_DAY": "120" },
   "durable_objects": { "bindings": [{ "name": "TRANSIT", "class_name": "Sl1Transit" }] },

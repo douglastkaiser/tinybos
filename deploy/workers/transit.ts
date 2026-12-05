@@ -93,6 +93,8 @@ export class Sl1Transit {
       snapshot ? snapshot.receivedAtMs + TRANSIT_EXPIRES_MS : Infinity));
     const remaining = Math.min(active.expires, this.read().lease) - Date.now();
     if (reservation.sequence === null || remaining <= 0) return;
+    const production = this.env.TRANSIT_SURFACE === 'production';
+    if (production) console.info({ event: 'sl1-attempt' });
     try {
       const signal = AbortSignal.timeout(Math.min(8000, remaining));
       const transport = mbtaSl1Transport(this.env.MBTA_API_KEY?.trim(), (url, init) => fetch(url, { ...init, redirect: 'manual' }));
@@ -103,7 +105,9 @@ export class Sl1Transit {
       const previous: TransitSnapshot | null = this.snapshot(state.snapshot, received);
       const next = transitSnapshot('mbta', normalizeSl1(payload, received), previous, received);
       this.ctx.storage.sql.exec('UPDATE transit SET snapshot=? WHERE id=1', JSON.stringify(next));
+      if (production) console.info({ event: 'sl1-result', terminalFixes: next.vehicles.length });
     } catch (error) {
+      if (production) console.warn({ event: 'sl1-failure', status: error instanceof ProviderError ? error.status ?? null : null });
       if (error instanceof ProviderError) {
         if (error.status === 401 || error.status === 403) {
           this.ctx.storage.sql.exec('UPDATE transit SET denied_until=?, lease=0, snapshot=NULL WHERE id=1', active.expires);
@@ -132,7 +136,7 @@ function cacheLifetime(snapshot: TransitSnapshot, now: number, expires: number) 
 }
 
 async function production(request: Request, url: URL, env: Env, ctx: Execution) {
-  if (url.hostname !== PRODUCTION_HOST || url.pathname !== PUBLIC_PATH) return new Response(null, { status: 404, headers });
+  if (url.protocol !== 'https:' || url.host !== PRODUCTION_HOST || url.pathname !== PUBLIC_PATH) return new Response(null, { status: 404, headers });
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
   }
