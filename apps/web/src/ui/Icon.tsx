@@ -1,4 +1,6 @@
 const paths = {
+  external: 'M13 5h6v6m0-6-9 9m7-1v6H5V7h6',
+  radio: 'M5 10a10 10 0 0 1 14 0M8 13a6 6 0 0 1 8 0m-5 3a1.5 1.5 0 0 1 2 0m-1 3h.01',
   plus: 'M12 5v14M5 12h14', minus: 'M5 12h14',
   home: 'M5 9V5h4m6 0h4v4m0 6v4h-4m-6 0H5v-4m4-3h6m-3-3v6',
   orbit: 'M3 14c0 3 4 5 9 5s9-2 9-5m-4-3c2 .7 4 1.8 4 3m-14-3c-2 .7-4 1.8-4 3m9-9v9m-3-6 3-3 3 3',

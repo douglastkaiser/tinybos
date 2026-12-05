@@ -1,13 +1,13 @@
 import { MeshoptEncoder } from 'meshoptimizer/encoder';
-import { type AirportMesh, coordinateScale, meshMagic, vertexStride } from './meshFormat';
+import { type AirportMesh, coordinateScale, lightKinds, meshMagic, vertexStride } from './meshFormat';
 
 export async function encodeMesh(model: AirportMesh) {
   await MeshoptEncoder.ready;
-  const lights = model.lights.getAttribute('position').array;
-  const header = Buffer.alloc(12);
+  const lights = lightKinds.map(kind => model.lights[kind].getAttribute('position').array);
+  const header = Buffer.alloc(8 + lights.length * 4);
   header.writeUInt32LE(meshMagic, 0);
   header.writeUInt32LE(model.geometry.length, 4);
-  header.writeUInt32LE(lights.length, 8);
+  lights.forEach((positions, index) => header.writeUInt32LE(positions.length, 8 + index * 4));
   const chunks: Uint8Array[] = [header];
 
   for (const { name, geometry } of model.geometry) {
@@ -39,8 +39,10 @@ export async function encodeMesh(model: AirportMesh) {
     chunks.push(batch, vertexData, indexData);
   }
 
-  const lightsBytes = Buffer.alloc(lights.length * 4);
-  for (let i = 0; i < lights.length; i++) lightsBytes.writeFloatLE(lights[i], i * 4);
-  chunks.push(lightsBytes);
+  for (const positions of lights) {
+    const bytes = Buffer.alloc(positions.length * 4);
+    for (let i = 0; i < positions.length; i++) bytes.writeFloatLE(positions[i], i * 4);
+    chunks.push(bytes);
+  }
   return Buffer.concat(chunks);
 }

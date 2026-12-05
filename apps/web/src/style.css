@@ -391,3 +391,190 @@ footer a {
 .demo[data-status="Live"] i { background: #a7d8aa; }
 .demo[data-status="Delayed"] i { background: #efc685; }
 .demo[data-status="Unavailable"] i { background: #abb4b8; }
+
+.weather {
+  position:absolute;
+  left:max(36px,env(safe-area-inset-left));
+  top:max(144px,calc(env(safe-area-inset-top) + 114px));
+  color:#e8f1ee;
+  font-size:11px;
+  z-index:2;
+}
+
+.weather summary {
+  width:max-content;
+  max-width:calc(100vw - 36px);
+  display:flex;
+  align-items:center;
+  gap:8px;
+  min-height:44px;
+  cursor:pointer;
+  list-style:none;
+}
+
+.weather summary::-webkit-details-marker { display:none; }
+.weather summary:focus-visible,.radio input:focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
+
+.weather-time {
+  display:inline-flex;
+  gap:5px;
+  padding:6px 8px;
+  border:1px solid var(--border);
+  border-radius:6px;
+  background:var(--glass);
+  font-variant-numeric:tabular-nums;
+}
+
+.weather-time span { color:var(--gold); }
+.weather-time::after {
+  content:"";
+  align-self:center;
+  width:5px;
+  height:5px;
+  margin:0 1px 2px 1px;
+  border-right:1px solid var(--muted);
+  border-bottom:1px solid var(--muted);
+  transform:rotate(45deg);
+}
+.weather[open] .weather-time::after { transform:rotate(225deg); margin-bottom:-2px; }
+
+.weather-panel,.radio-panel {
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:12px;
+  box-shadow:0 7px 30px #142b3a45;
+}
+
+.weather-panel {
+  width:min(250px,calc(100vw - 36px));
+  padding:9px 12px;
+  line-height:1.55;
+}
+
+.weather-panel p { margin:5px 0; }
+
+.radio {
+  position:absolute;
+  bottom:max(75px,calc(env(safe-area-inset-bottom) + 56px));
+  left:max(30px,env(safe-area-inset-left));
+  z-index:1;
+}
+
+.radio-toggle {
+  min-height:44px;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:0 11px;
+  color:inherit;
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:9px;
+  box-shadow:0 3px 18px #11242737;
+  font-size:12px;
+}
+
+.radio-toggle svg { color:var(--gold); }
+.radio-toggle small {
+  color:var(--muted);
+  padding-left:8px;
+  border-left:1px solid var(--border);
+  font-size:10px;
+}
+
+.radio-panel {
+  position:absolute;
+  bottom:calc(100% + 7px);
+  left:0;
+  width:max-content;
+  min-width:230px;
+  max-width:calc(100vw - 75px);
+  padding:8px 10px;
+}
+
+.radio-panel a {
+  display:flex;
+  min-height:44px;
+  align-items:center;
+  gap:6px;
+  font-size:12px;
+  text-underline-offset:3px;
+}
+
+.radio-panel a svg { width:13px; height:13px; }
+.radio-row { display:flex; gap:7px; align-items:center; }
+
+.radio-row button,.radio-row select {
+  min-height:44px;
+  border-radius:6px;
+  border:1px solid var(--border);
+  background:#122730;
+  color:inherit;
+  padding:0 8px;
+  font-size:12px;
+}
+
+.radio-row .radio-play { background:var(--gold); color:var(--ink); min-width:54px; }
+.radio-row button[aria-pressed=true] { border-color:var(--gold); color:var(--gold); }
+.radio-volume { margin-top:6px; }
+.radio-volume label { display:flex; align-items:center; flex:1; gap:5px; font-size:11px; }
+.radio-volume input { width:78px; min-height:44px; accent-color:var(--gold); }
+.radio-panel small { display:block; padding:7px 0 2px; color:var(--muted); }
+
+.credits,.aircraft-detail { bottom:129px; z-index:1; }
+footer a+a { margin-left:8px; }
+
+.precipitation {
+  position:absolute;
+  inset:0;
+  overflow:hidden;
+  pointer-events:none;
+}
+
+.precipitation::before {
+  content:"";
+  position:absolute;
+  inset:-92px -25px 0;
+  opacity:.11;
+  background:radial-gradient(ellipse 8px 1px at 10px 14px,#e1edff,transparent 100%) 0 0/31px 41px,
+    radial-gradient(ellipse 4px .8px at 38px 23px,#e1edff,transparent 100%) 0 0/51px 31px;
+  rotate:-35deg;
+  scale:1.5;
+  animation:weather-drift 1.65s linear infinite;
+  mask-image:linear-gradient(#000,transparent 80%);
+}
+
+.precipitation[data-kind="snow"]::before,.precipitation[data-kind="ice"]::before {
+  opacity:.28;
+  rotate:0deg;
+  scale:1;
+  background:radial-gradient(circle at 30% 60%,#eef3ff 0 .8px,transparent 1.5px) 0 0/31px 27px,
+    radial-gradient(circle at 30% 60%,#eef3ff 0 .5px,transparent 1.5px) 0 0/43px 39px;
+  animation-duration:6s;
+}
+
+@keyframes weather-drift { to { transform:translate(var(--drift), 78px); } }
+@media(prefers-reduced-motion:reduce) { .precipitation::before { animation:none; } }
+
+@media(max-width:600px) {
+  .weather {
+    left:19px;
+    top:max(85px,calc(env(safe-area-inset-top) + 63px));
+    font-size:10px;
+  }
+
+  .radio {
+    left:max(15px,env(safe-area-inset-left));
+    bottom:max(63px,calc(env(safe-area-inset-bottom) + 51px));
+  }
+
+  .credits,.aircraft-detail {
+    bottom:max(116px,calc(env(safe-area-inset-bottom) + 104px));
+    max-width:calc(100vw - 84px);
+  }
+}
+
+@media(max-width:600px) {
+  .precipitation::before { opacity:.085; }
+  .precipitation[data-kind="snow"]::before,.precipitation[data-kind="ice"]::before { opacity:.2; }
+}

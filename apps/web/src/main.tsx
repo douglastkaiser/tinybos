@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { loadAirportMesh, logan } from './geo/previewData';
 import type { AirportMesh } from './geo/meshFormat';
 import { demoProvider } from './providers/demo';
+import { Lighting } from './render/Lighting';
 import { Harbor } from './render/Harbor';
 import { MapCamera } from './render/Camera';
 import { AircraftFleet, ObservedFleet } from './render/Aircraft';
@@ -13,11 +14,25 @@ import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
 import { useAircraftFeed, type TrafficMode } from './traffic/client';
 import { staleAfterMs } from './traffic/engine';
+import { environmentAt, environmentPreset } from './world/environment';
+import { useMetar } from './world/weather-client';
+import { WeatherReadout } from './ui/WeatherReadout';
+import { RadioDock } from './radio/RadioDock';
+import { syntheticRadio } from './radio/synthetic';
 import './style.css';
 
 const configuredMode = import.meta.env.VITE_AIRCRAFT_MODE;
 const trafficMode: TrafficMode = configuredMode === 'fixture' || configuredMode === 'live' ? configuredMode : 'demo';
 const buildCommit = import.meta.env.VITE_BUILD_COMMIT;
+const weatherEnabled = import.meta.env.VITE_WEATHER_ENABLED === '1';
+const query = new URLSearchParams(location.search);
+const preset = environmentPreset(query.get('environment'));
+const radio = import.meta.env.VITE_RADIO_TEST === '1' && query.get('radio') === 'test' ? syntheticRadio : undefined;
+
+const aircraftCredits = [
+  { prefix: 'adsb-fi:', label: 'adsb.fi', url: 'https://adsb.fi/' },
+  { prefix: 'adsb-lol:', label: 'adsb.lol', url: 'https://www.adsb.lol/' },
+];
 
 function Fallback() {
   return <div className="fallback"><img src={fallbackImage} alt="Static overview of Boston Logan and its runways" />
@@ -43,16 +58,30 @@ function App() {
   const [following, follow] = useState('');
   const [orbit, setOrbit] = useState(false);
   const [credits, setCredits] = useState(false);
+  const [radioOpen, setRadioOpen] = useState(false);
   const [sequence, setSequence] = useState<CameraCommand>({action:'home',serial:0});
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [onScreen, setOnScreen] = useState(!document.hidden);
   const [contextLost, setContextLost] = useState(false);
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (!onScreen || preset) return;
+    const tick = () => setClock(Date.now());
+    tick();
+    const interval = setInterval(tick, 30_000);
+    return () => clearInterval(interval);
+  }, [onScreen]);
+  const metar = useMetar(weatherEnabled && !preset, onScreen, clock);
+  const environmentClock = preset?.at ?? clock;
+  const weather = preset ? preset.weather : metar;
+  const environment = environmentAt(environmentClock, weather);
   const map = useRef<HTMLDivElement>(null);
   const compass = useRef<HTMLSpanElement>(null);
   const elements = useRef<(HTMLSpanElement | null)[]>([]);
   const feed = useAircraftFeed(airport.origin, trafficMode);
   const demoMode = trafficMode === 'demo';
   const ids = demoMode ? demo.ids : feed.ids;
+  const aircraftCredit = trafficMode === 'live' && aircraftCredits.find(source => ids.some(id => id.startsWith(source.prefix)));
   const selectedId = ids.includes(selected) ? selected : '';
   const observation = feed.engine.measured(selectedId, feed.now);
   const detail = demoMode ? demo.sample(selectedId, 21)?.callsign : observation?.callsign ?? observation?.id;
@@ -68,7 +97,7 @@ function App() {
     }
   }, [selected, selectedId]);
   const [low] = useState(() => {
-    const quality = new URLSearchParams(location.search).get('quality');
+    const quality = query.get('quality');
     return quality === 'low' || (quality !== 'standard' && matchMedia('(max-width: 600px)').matches);
   });
   const [mesh, setMesh] = useState<AirportMesh>();
@@ -85,7 +114,7 @@ function App() {
     return () => {
       controller.abort();
       loaded?.geometry.forEach(batch => batch.geometry.dispose());
-      loaded?.lights.dispose();
+      if (loaded) Object.values(loaded.lights).forEach(geometry => geometry.dispose());
     };
   }, [low]);
   const interrupt = useCallback(() => follow(''), []);
@@ -95,6 +124,7 @@ function App() {
   }
   function choose(id: string) {
     interrupt(); select(id); setCredits(false);
+    if (id) setRadioOpen(false);
   }
 
   useEffect(() => {
@@ -129,14 +159,8 @@ function App() {
             gl.shadowMap.needsUpdate = true;
           }} camera={{ near: .5, far: 35000, position: [-3100,7200,4800] }}
           fallback={<Fallback />}>
-          <color attach="background" args={['#254655']} />
-          <fog attach="fog" args={['#809292',7700,15400]} />
-          <hemisphereLight args={['#e4eae0','#858e8d',1.45]} />
-          <directionalLight color="#ffe0af" intensity={2.2} position={[-4300,4400,2850]} castShadow={!low}
-            shadow-camera-left={-3700} shadow-camera-right={3700}
-            shadow-camera-top={3700} shadow-camera-bottom={-3700}
-            shadow-mapSize-width={2048} shadow-mapSize-height={2048} shadow-bias={-.00022} shadow-normalBias={1.8} shadow-radius={4} />
-          <Harbor model={mesh} low={low} />
+          <Lighting environment={environment} low={low} />
+          <Harbor model={mesh} low={low} environment={environment} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
           {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} />
@@ -149,10 +173,13 @@ function App() {
     <div className="place-labels" aria-hidden="true">{airport.places.map(({name}, index) =>
       <span key={name} ref={node => { elements.current[index] = node; }} hidden>{name}</span>)}</div>
     <div className="shade" />
+    {environment.precipitation && <div className="precipitation" data-kind={environment.precipitation} aria-hidden="true"
+      style={{ '--drift': (Math.sin((environment.windFrom ?? 0) * Math.PI / 180) * environment.wind * -22) + 'px' } as React.CSSProperties} />}
     <header className="identity">
       <div className="wordmark" aria-label="TinyBOS">Tiny<span>BOS</span><i>.</i></div>
       <h1>{airport.name}<span>{airport.code}</span></h1>
     </header>
+    <WeatherReadout at={environmentClock} weather={weather} phase={environment.phase} manual={!!preset} enabled={weatherEnabled} />
     <div className="toolbar">
       <span className="demo" data-status={status} role="status"><i />
         {status === 'Demo' || status === 'Live' ? status + ' traffic'
@@ -178,8 +205,13 @@ function App() {
         <button title="Reset view" aria-label="Reset view" onClick={() => move('home')}><Icon name="home" /></button>
       </div>
     </nav>
+    <RadioDock provider={radio} expanded={radioOpen} toggle={() => {
+      if (!radioOpen) choose('');
+      setRadioOpen(!radioOpen);
+    }} />
     {detail && <aside className="aircraft-detail" aria-label="Selected aircraft">
       <div><strong>{detail}</strong>
+        {aircraftCredit && <small><a href={aircraftCredit.url}>{aircraftCredit.label}</a></small>}
         <small>{demoMode ? 'Simulated aircraft' : [
           trafficMode === 'fixture' ? 'Fixture' : observation?.method.toUpperCase(),
           positionAge !== undefined ? (stale ? 'Stale · ' : '') + Math.floor(positionAge / 1000) + ' s old' : null,
@@ -203,13 +235,15 @@ function App() {
       <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
       <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
       <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>
+      {aircraftCredit && <a href={aircraftCredit.url}>Aircraft data by {aircraftCredit.label}</a>}
       <a href="https://github.com/douglastkaiser/tinybos/blob/main/assets/README.md">Download the derived map data</a>
     </aside>}
     <footer>
       <button aria-label="About this model" aria-expanded={credits} onClick={() => {
-        choose(''); setCredits(!credits);
+        choose(''); setRadioOpen(false); setCredits(!credits);
       }}><Icon name="info" /></button>
       <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+      {aircraftCredit && <a href={aircraftCredit.url}>{aircraftCredit.label}</a>}
     </footer>
   </main>;
 }
