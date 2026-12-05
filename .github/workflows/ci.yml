@@ -31,6 +31,9 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+        env:
+          VITE_WEATHER_ENABLED: ${{ github.ref == 'refs/heads/main' && vars.TINYBOS_WEATHER_ENABLED || '' }}
+          VITE_AIRCRAFT_MODE: ${{ github.ref == 'refs/heads/main' && vars.TINYBOS_AIRCRAFT_MODE || '' }}
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
       - run: pnpm test:replay

@@ -28,11 +28,11 @@ async function drag(page: Page, x: number, y: number, toX: number, toY: number) 
 try {
   await mkdir(output,{recursive:true});
   const desktop = await browser.newPage({viewport:{width:1440,height:900},deviceScaleFactor:1,reducedMotion:'reduce'});
-  await frame(desktop);
+  await frame(desktop, '?environment=day');
   await capture(desktop, 'desktop');
   if (process.env.TINYBOS_CAPTURE_STILL) {
     const overlays = await desktop.addStyleTag({
-      content:'.identity,.toolbar,.controls,footer,.shade,.place-labels{visibility:hidden}',
+      content:'.identity,.toolbar,.controls,footer,.shade,.place-labels,.weather,.radio{visibility:hidden}',
     });
     const canvas = desktop.locator('canvas');
     await canvas.screenshot({path: process.env.TINYBOS_CAPTURE_STILL,scale:'css'});
@@ -63,13 +63,20 @@ try {
   await drag(desktop,720,460,810,477);
   await capture(desktop,'harbor-oblique');
 
-  await frame(desktop,'?quality=low');
+  await frame(desktop,'?quality=low&environment=day');
   await capture(desktop,'low-quality');
+  for (const mode of ['twilight', 'night', 'rain']) {
+    await frame(desktop, '?environment=' + mode);
+    await capture(desktop, 'desktop-' + mode);
+  }
   await desktop.close();
 
   const portrait = await browser.newPage({...devices['iPhone 13'],viewport:{width:390,height:844},deviceScaleFactor:1,reducedMotion:'reduce'});
-  await frame(portrait);
+  await frame(portrait, '?environment=day');
   await capture(portrait,'portrait');
+  await frame(portrait, '?environment=night');
+  await portrait.getByRole('button', { name: 'Boston radio Unavailable' }).tap();
+  await capture(portrait, 'portrait-night');
 } finally {
   await browser.close();
 }

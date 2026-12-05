@@ -51,7 +51,8 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
 
   const aprons = airport.features.filter(feature => feature.layer === 'apron')
     .map(feature => feature.coordinates.map(ring => ring.map(planar)));
-  const detail = detailBuilder(add, aprons);
+  const lights = { runway: [] as number[], taxi: [] as number[], terminal: [] as number[] };
+  const detail = detailBuilder(add, aprons, (point, y) => lights.terminal.push(point.x, y, -point.y));
   for (const feature of airport.features) {
     const rings = feature.coordinates.map(points => points.map(planar));
     const points = rings[0];
@@ -61,11 +62,24 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     if (feature.layer === 'taxi' || feature.layer === 'road') {
       const taxi = feature.layer === 'taxi';
       const width = feature.width ?? 5;
+      let nextLamp = 10;
       for (let i = 1; i < points.length; i++) {
         const a = points[i-1], b = points[i];
         if (a.distanceToSquared(b) < 0.01) continue;
         add(stripe(a, b, width, taxi ? 2.3 : 1.3), palettes[feature.layer]);
-        if (taxi) add(stripe(a, b, .85, 2.4), '#b9a266');
+        if (taxi) {
+          add(stripe(a, b, .85, 2.4), '#b9a266');
+          const length = a.distanceTo(b);
+          const across = new T.Vector2(a.y - b.y, b.x - a.x).normalize();
+          for (; nextLamp < length; nextLamp += lowQuality ? 47 : 35) {
+            const center = a.clone().lerp(b, nextLamp / length);
+            for (const side of [-1, 1]) {
+              const lamp = center.clone().addScaledVector(across, side * (width / 2 + 1));
+              lights.taxi.push(lamp.x, 3.25, -lamp.y);
+            }
+          }
+          nextLamp -= length;
+        }
       }
       const joint = new T.CircleGeometry(width / 2, lowQuality ? 5 : 7).rotateX(-Math.PI / 2);
       for (const point of taxi ? points.slice(1, -1) : []) {
@@ -105,7 +119,6 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     }
   }
 
-  const lights: number[] = [];
   for (const runway of airport.runways) {
     const [start, end] = runway.ends.map(edge => planar(edge.point));
     const direction = end.clone().sub(start).normalize();
@@ -119,7 +132,7 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
       add(stripe(at(5, side*(width/2-1.5)),at(length-5,side*(width/2-1.5)),.8,3.1), '#dbd8c7');
       if (runway.lit) for (let s = 30; s < length; s += 57) {
         const point = at(s, side*(width/2+2));
-        lights.push(point.x, 4, -point.y);
+        lights.runway.push(point.x, 4, -point.y);
       }
     }
     const [first, last] = runway.ends;
@@ -150,8 +163,8 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
       add(stripe(at(s),at(s+26),.95,3.16), '#d6d3c1');
     }
   }
-  const lightGeometry = new T.BufferGeometry();
-  lightGeometry.setAttribute('position', new T.Float32BufferAttribute(lights, 3));
+  const lightGeometry = (positions: number[]) => new T.BufferGeometry()
+    .setAttribute('position', new T.Float32BufferAttribute(positions, 3));
   const geometry = Array.from(batches, ([name, batch]) => {
     const merged = mergeGeometries(batch);
     batch.forEach(item => item.dispose());
@@ -159,5 +172,6 @@ export function airportModel(airport: Airport, lowQuality: boolean) {
     merged.dispose();
     return { name, geometry: indexed };
   });
-  return { geometry, lights: lightGeometry };
+  return { geometry, lights: { runway: lightGeometry(lights.runway), taxi: lightGeometry(lights.taxi),
+    terminal: lightGeometry(lights.terminal) } };
 }

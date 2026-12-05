@@ -5,8 +5,8 @@ const replay = process.env.TINYBOS_REPLAY === '1';
 const local = replay ? 'http://localhost:4174' : 'http://localhost:4173';
 export default defineConfig({
   testDir: './tests',
-  testMatch: replay ? '**/replay.spec.ts' : '**/*.spec.ts',
-  testIgnore: replay ? [] : '**/replay.spec.ts',
+  testMatch: replay ? '**/*replay.spec.ts' : '**/*.spec.ts',
+  testIgnore: replay ? [] : '**/*replay.spec.ts',
   workers: 1,
   timeout: 120_000,
   use: {

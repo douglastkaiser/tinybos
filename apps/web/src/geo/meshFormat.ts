@@ -1,21 +1,23 @@
 import { MeshoptDecoder } from 'meshoptimizer/decoder';
 import { BufferAttribute, BufferGeometry } from 'three';
 
-export const meshMagic = 0x32534f42; // BOS2
+export const meshMagic = 0x33534f42; // BOS3
 export const vertexStride = 12;
 export const coordinateScale = [4, 64, 4] as const;
 export type MeshBatch = { name: string; geometry: BufferGeometry };
-export type AirportMesh = { geometry: MeshBatch[]; lights: BufferGeometry };
+export const lightKinds = ['runway', 'taxi', 'terminal'] as const;
+export type AirportMesh = { geometry: MeshBatch[]; lights: Record<typeof lightKinds[number], BufferGeometry> };
+const headerSize = 8 + lightKinds.length * 4;
 
 export async function decodeMesh(buffer: ArrayBuffer): Promise<AirportMesh> {
-  if (buffer.byteLength < 12) throw new Error('Airport mesh header is truncated');
+  if (buffer.byteLength < headerSize) throw new Error('Airport mesh header is truncated');
   const header = new DataView(buffer);
   if (header.getUint32(0, true) !== meshMagic) throw new Error('Unknown airport mesh version');
   const count = header.getUint32(4, true);
-  const lightCount = header.getUint32(8, true);
-  let offset = 12;
+  const lightCounts = lightKinds.map((_, index) => header.getUint32(8 + index * 4, true));
+  let offset = headerSize;
   const geometry: MeshBatch[] = [];
-  if (!count || count > 8 || lightCount % 3 !== 0) throw new Error('Invalid airport mesh header');
+  if (!count || count > 8 || lightCounts.some(length => length % 3 !== 0 || length > 30_000)) throw new Error('Invalid airport mesh header');
   await MeshoptDecoder.ready;
 
   for (let batch = 0; batch < count; batch++) {
@@ -55,9 +57,13 @@ export async function decodeMesh(buffer: ArrayBuffer): Promise<AirportMesh> {
       .setIndex(new BufferAttribute(indexData, 1));
     geometry.push({name: structures ? 'structures' : 'ground', geometry: g});
   }
-  if (offset + lightCount * 4 !== buffer.byteLength) throw new Error('Invalid airport mesh length');
-  const positions = new Float32Array(lightCount);
-  for (let i = 0; i < lightCount; i++) positions[i] = header.getFloat32(offset + i * 4, true);
-  const lights = new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
-  return {geometry, lights};
+  if (offset + lightCounts.reduce((sum, length) => sum + length, 0) * 4 !== buffer.byteLength) {
+    throw new Error('Invalid airport mesh length');
+  }
+  const readLights = (length: number) => {
+    const positions = new Float32Array(length);
+    for (let i = 0; i < length; i++, offset += 4) positions[i] = header.getFloat32(offset, true);
+    return new BufferGeometry().setAttribute('position', new BufferAttribute(positions, 3));
+  };
+  return {geometry, lights: { runway: readLights(lightCounts[0]), taxi: readLights(lightCounts[1]), terminal: readLights(lightCounts[2]) }};
 }

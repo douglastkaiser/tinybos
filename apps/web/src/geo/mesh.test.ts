@@ -12,7 +12,7 @@ test('mesh encoding preserves material groups and geometry within the position q
     .setAttribute('color', new Float32BufferAttribute([.5,.2,.8,.5,.2,.8,.5,.2,.8], 3))
     .setIndex([0,1,2]);
   const lights = new BufferGeometry().setAttribute('position', new Float32BufferAttribute([1,2,3],3));
-  const packed = await encodeMesh({geometry:[{name:'ground',geometry}],lights});
+  const packed = await encodeMesh({geometry:[{name:'ground',geometry}],lights:{ runway: lights, taxi: lights, terminal: lights }});
   const decoded = await decodeMesh(Uint8Array.from(packed).buffer);
   const result = decoded.geometry[0];
   assert.equal(result.name,'ground');
@@ -25,10 +25,10 @@ test('mesh encoding preserves material groups and geometry within the position q
     assert.equal(result.geometry.getAttribute('normal').getY(index),1);
     assert.ok(Math.abs(result.geometry.getAttribute('color').getX(index) - .5) < .004);
   }
-  assert.deepEqual(Array.from(decoded.lights.getAttribute('position').array),[1,2,3]);
+  assert.deepEqual(Array.from(decoded.lights.terminal.getAttribute('position').array),[1,2,3]);
 });
 
 test('mesh decoder rejects invalid versions and incomplete payloads', async () => {
   await assert.rejects(decodeMesh(new ArrayBuffer(4)), /truncated/);
-  await assert.rejects(decodeMesh(new ArrayBuffer(12)), /version/);
+  await assert.rejects(decodeMesh(new ArrayBuffer(20)), /version/);
 });

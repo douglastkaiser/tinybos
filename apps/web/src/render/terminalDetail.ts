@@ -2,7 +2,7 @@ import * as T from 'three';
 
 type Add = (geometry: T.BufferGeometry, color: string, bucket?: string, tone?: number) => void;
 
-export function detailBuilder(add: Add, apronRings: T.Vector2[][][]) {
+export function detailBuilder(add: Add, apronRings: T.Vector2[][][], lamp: (point: T.Vector2, y: number) => void) {
   function box(center: T.Vector2, y: number, width: number, height: number, depth: number,
     angle: number, color: string, bucket = 'structures') {
     add(new T.BoxGeometry(width, height, depth).rotateY(angle).translate(center.x, y, -center.y), color, bucket);
@@ -34,6 +34,11 @@ export function detailBuilder(add: Add, apronRings: T.Vector2[][][]) {
       const angle = Math.atan2(unit.y, unit.x);
       const midpoint = from.clone().lerp(to, .5).addScaledVector(outward, .7);
       box(midpoint, height * .68, length - 2, red ? 5.0 : 4.0, 1.6, angle, red ? '#527884' : '#59747a');
+      const count = Math.max(1, Math.floor(length / (low ? 22 : 13)));
+      for (let window = 1; window <= count; window++) {
+        const point = from.clone().lerp(to, window / (count + 1)).addScaledVector(outward, 1.8);
+        lamp(point, height * .68);
+      }
       box(midpoint, height - .5, length - .3, 2.3, 3.4, angle, red ? '#7f332b' : '#a09983');
       if (red && length > 23) {
         const inner = midpoint.clone().addScaledVector(outward, -5);

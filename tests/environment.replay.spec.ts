@@ -1,0 +1,49 @@
+import { expect, test } from '@playwright/test';
+
+test('synthetic radio waits for play, switches one player, supports volume/mute, reconnects and stops', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?radio=test&environment=night&quality=low');
+  const audio = page.locator('audio');
+  await expect(audio).not.toHaveAttribute('src');
+  const radio = page.getByRole('complementary', { name: 'Boston radio' });
+  await radio.getByRole('button', { name: 'Boston radio Ready' }).click();
+  await expect(radio.getByText('Synthetic test audio')).toBeVisible();
+  await radio.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect(radio.getByRole('button', { name: 'Boston radio Playing' })).toBeVisible();
+  const firstUrl = await audio.getAttribute('src');
+  expect(firstUrl).toMatch(/^blob:/);
+  await radio.getByRole('combobox', { name: 'Radio channel' }).selectOption('tone-b');
+  await expect(radio.getByRole('button', { name: 'Boston radio Playing' })).toBeVisible();
+  expect(await audio.getAttribute('src')).not.toBe(firstUrl);
+  await radio.getByRole('slider', { name: 'Volume' }).fill('0.25');
+  expect(await audio.evaluate((node: HTMLAudioElement) => node.volume)).toBe(.25);
+  await radio.getByRole('button', { name: 'Mute' }).click();
+  expect(await audio.evaluate((node: HTMLAudioElement) => node.muted)).toBe(true);
+  await audio.dispatchEvent('error');
+  await expect(radio.getByRole('button', { name: 'Boston radio Reconnecting' })).toBeVisible();
+  await expect(radio.getByRole('button', { name: 'Boston radio Playing' })).toBeVisible({ timeout: 15_000 });
+  await radio.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(radio.getByRole('button', { name: 'Boston radio Stopped' })).toBeVisible();
+  await expect(audio).not.toHaveAttribute('src');
+});
+
+test('browser shows age and only uses a current or explicitly stale KBOS METAR', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let ageMinutes = 94;
+  await page.route('**/api/v1/weather', route => route.fulfill({ json: { observation: {
+    station: 'KBOS', observedAtMs: Date.now() - ageMinutes * 60_000,
+    cloud: 'BKN', visibilitySm: 2, visibilityAtLeast: false,
+    windFromDeg: 90, windKt: 15, gustKt: 20, precipitation: 'rain',
+  } } }));
+  await page.goto('/?quality=low');
+  await expect(page.locator('summary')).toContainText(/Stale METAR · 9[34] min old/);
+  await page.locator('summary').click();
+  await expect(page.getByText(/Broken clouds.*2 mi visibility.*90° 15 kt gusting 20.*Rain/)).toBeVisible();
+  ageMinutes = 181;
+  await page.reload();
+  await expect(page.locator('summary')).toContainText('Weather unavailable');
+  await expect(page.locator('.precipitation')).toHaveCount(0);
+  ageMinutes = 10;
+  await page.reload();
+  await expect(page.locator('summary')).toContainText(/METAR · (9|10) min old/);
+});
