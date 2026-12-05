@@ -17,7 +17,7 @@ export default defineConfig({
     },
   },
   webServer: external ? undefined : replay ? [
-    { command: 'AIRCRAFT_PROVIDER=fixture pnpm api', url: 'http://127.0.0.1:8787/api/v1/health' },
+    { command: 'AIRCRAFT_PROVIDER=fixture TRANSIT_PROVIDER=fixture pnpm api', url: 'http://127.0.0.1:8787/api/v1/health' },
     { command: 'TINYBOS_API_PROXY=http://127.0.0.1:8787 pnpm preview --outDir dist-replay --port 4174 --strictPort', url: local },
   ] : {
     command: 'pnpm preview --port 4173 --strictPort', url: local, reuseExistingServer: !process.env.CI,

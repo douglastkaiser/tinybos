@@ -7,13 +7,14 @@ mountpoint -q /var/data || fail 'TinyBOS requires a volume mounted at /var/data.
 
 aircraft=${AIRCRAFT_PROVIDER:-off}
 weather=${WEATHER_PROVIDER:-off}
+transit=${TRANSIT_PROVIDER:-off}
 case "$aircraft" in
   adsb-fi|adsb-lol)
     [ "${AIRCRAFT_QUOTA_DB:-}" = /var/data/aircraft-quota.sqlite ] ||
       fail 'Upstream aircraft requires the mounted quota ledger.'
     ;;
 esac
-if [ "$aircraft" != off ] && [ "$aircraft" != fixture ] || [ "$weather" != off ]; then
+if [ "$aircraft" != off ] && [ "$aircraft" != fixture ] || [ "$weather" != off ] || [ "$transit" != off ]; then
   if [ -n "${FLY_APP_NAME:-}" ]; then
     [ -n "${FLY_MACHINE_ID:-}" ] && [ "$FLY_MACHINE_ID" = "${TINYBOS_FLY_MACHINE_ID:-}" ] ||
       fail 'This Fly Machine is not authorized to poll upstream.'

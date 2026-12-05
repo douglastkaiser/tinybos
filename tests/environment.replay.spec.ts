@@ -77,3 +77,25 @@ test('weather keeps Boston lighting through a backend failure and refreshes when
   await recovery;
   await expect(page.locator('.weather summary')).toContainText(/METAR · [12] min old/);
 });
+
+test('transportation is optional and fixture vehicles are labeled on the map', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const requests: string[] = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/api/v1/transit')) requests.push(request.url());
+  });
+  await page.goto('/?quality=low&environment=day');
+  await expect(page.locator('canvas[data-rendered]')).toBeVisible();
+  const about = page.getByRole('button', { name: 'About this model' });
+  await about.click();
+  expect(requests).toEqual([]);
+  const ready = page.waitForResponse(response => response.url().endsWith('/api/v1/transit'));
+  await page.getByLabel('Demo transportation').check();
+  const payload = await (await ready).json();
+  expect(payload.snapshot.source).toBe('fixture');
+  expect(payload.snapshot.vehicles.map((vehicle: { route: string }) => vehicle.route)).toEqual(['741', 'Blue']);
+  await expect(page.getByText('Synthetic transportation', { exact: false })).toBeVisible();
+  await expect(page.getByText('Demo transit', { exact: true })).toBeVisible();
+  await page.getByLabel('Demo transportation').uncheck();
+  await expect(page.getByText('Demo transit', { exact: true })).toBeHidden();
+});

@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import Fastify from 'fastify';
 import type { WeatherCache } from './weather';
+import type { TransitCache } from './transit';
 import type { Ingestion } from './ingestion';
 
 function acceptsGzip(header = '') {
@@ -18,7 +19,7 @@ export interface AircraftAccess {
   now: () => number;
 }
 
-export function createServer(feed: Ingestion, access?: AircraftAccess, weather?: WeatherCache, originToken?: string) {
+export function createServer(feed: Ingestion, access?: AircraftAccess, weather?: WeatherCache, originToken?: string, transit?: TransitCache) {
   const app = Fastify({ requestTimeout: 10_000 });
   let cached: { etag: string; json: string; gzip: Buffer } | undefined;
   const active = () => !access || access.now() < access.expires;
@@ -58,14 +59,21 @@ export function createServer(feed: Ingestion, access?: AircraftAccess, weather?:
     reply.header('cache-control', observation ? 'public, max-age=60, s-maxage=60' : 'no-store');
     return { observation };
   });
+  app.get('/api/v1/transit', (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    if (!transit || !permittedOrigin(request.headers['x-tinybos-origin-token'])) return reply.code(404).send();
+    const snapshot = transit.snapshot();
+    if (snapshot?.source === 'mbta') reply.header('cache-control', 'public, max-age=0, s-maxage=15');
+    return { snapshot };
+  });
   app.get('/api/v1/health', (request, reply) => {
     reply.header('cache-control', 'no-store');
     if (pilotToken ? !authorized(request.headers.authorization) : !permittedOrigin(request.headers['x-tinybos-origin-token'])) {
       return { status: 'ok' };
     }
     const { health, mode, lastSuccessAtMs, lastValidPositionAtMs, tracks } = feed.snapshot();
-    return { source: feed.source, health, mode, lastSuccessAtMs, lastValidPositionAtMs, trackCount: tracks.length, ...feed.metrics, weather: weather?.health() };
+    return { source: feed.source, health, mode, lastSuccessAtMs, lastValidPositionAtMs, trackCount: tracks.length, ...feed.metrics, weather: weather?.health(), transit: transit?.health() };
   });
-  app.addHook('onClose', async () => { feed.disable(); weather?.stop(); });
+  app.addHook('onClose', async () => { feed.disable(); weather?.stop(); transit?.stop(); });
   return app;
 }

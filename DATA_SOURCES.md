@@ -91,6 +91,12 @@ Illustrative AWC and MBTA payload excerpts. Use the pinned schemas at integratio
 {"data":[{"type":"vehicle","id":"demo-sl1","attributes":{"latitude":42.366,"longitude":-71.019,"bearing":85,"updated_at":"2026-12-04T15:00:00Z","current_status":"IN_TRANSIT_TO"},"relationships":{"route":{"data":{"type":"route","id":"741"}}}}]}
 ```
 
+### M2.6 transit review
+
+The V3 `/routes` endpoint returned SL1 as route `741` and the Blue Line as `Blue`. An anonymous `/vehicles` check returned HTTP 200 with a 20-request limit and non-null positions for three SL1 buses and seven Blue Line trains. A combined query also returned route `746`, so the adapter enforces the exact route ID. The same Blue Line sample had no train in the airport-side model area. Airport station serves East Boston outside the passenger terminals. One sample does not establish coverage or prove that any reported tunnel coordinate is measured. Keep Blue Line fixture-only until a daytime and evening sample near Airport station establishes reliable aboveground coverage and a verified renderable corridor.
+
+The MassDOT license grants use, reproduction and redistribution on acceptance. It requires clear MassDOT attribution, accurate representation and independent branding. The operator must record acceptance for TinyBOS before deployment. The live implementation uses one optional V3 key stored on the origin, one SL1-only request every 30 seconds (two per minute against the observed anonymous limit of 20), a 15-second edge TTL and no archival retention. No API fee appeared in the official access portal. Source timestamps, only the necessary route and position fields, and original unbranded models are used. The fixture is locally authored, including the Blue Line position. [V3 API](https://api-v3.mbta.com/docs/swagger/index.html) · [API portal](https://api-v3.mbta.com/) · [MassDOT license](https://www.mass.gov/doc/developers-license-agreement-11132009/download)
+
 ## Implementation accelerators
 
 | Project | Use and tradeoff |

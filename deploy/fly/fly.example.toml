@@ -17,6 +17,7 @@ kill_timeout = 15
   PORT = "8787"
   AIRCRAFT_PROVIDER = "off"
   WEATHER_PROVIDER = "off"
+  TRANSIT_PROVIDER = "off"
   AIRCRAFT_QUOTA_DB = "/var/data/aircraft-quota.sqlite"
 
 [[mounts]]
