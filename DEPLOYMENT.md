@@ -39,6 +39,29 @@ TINYBOS_API_PROXY=http://127.0.0.1:8787 pnpm preview --outDir dist-replay --port
 
 Open http://localhost:4174. The Fastify server periodically exercises delayed responses and recovery. `pnpm test:replay` starts both services for Chromium, drives network interruption and recovery, and verifies a 120-aircraft scene. Its output goes to `dist-replay`. Pages uploads `dist` with the standalone demo.
 
+## M2.6 weather-only activation
+
+The weather launch uses the existing origin and keeps aircraft and radio in their Demo and directory-link modes. The Boston clock and solar lighting already run in the standalone app. Weather adds observed KBOS conditions to the readout and drives illustrative cloud, visibility, precipitation and wind effects.
+
+1. Get owner approval for the Fly organization, the app name, the billing/traffic controls below and the scoped Cloudflare and GitHub settings. Confirm the account's displayed plan and rates. As of December 4, 2026, Fly lists $3.69 per 30 days for one continuously running Ashburn shared CPU and 512 MB RAM, $0.15 for 1 GB of volume storage, and $0.02/GB for North American internet egress. Shared IPv4 is included. Snapshots are $0.08/GB-month after the first 10 GB of stored snapshots. The $3.84 base leaves $1.16 before the $5 origin target and excludes taxes, existing services, and usage overages. Workers Free adds $0 in the planned configuration. A budget target does not cap spend. [Fly pricing](https://docs.fly.io/about/pricing) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+2. From the approved checkout, create the app and its single volume, then deploy with the off defaults. In an approved operator shell set `FLY_ORG` and `FLY_APP`. Generate `TINYBOS_ORIGIN_TOKEN` with `openssl rand -hex 32` and save it in the approved secret store. Use the existing GitHub workflow for all Pages deploys.
+
+   ```sh
+   fly apps create "$FLY_APP" --org "$FLY_ORG"
+   fly volumes create tinybos_data --app "$FLY_APP" --region iad --size 1
+   fly secrets set --stage --app "$FLY_APP" TINYBOS_ORIGIN_TOKEN="$TINYBOS_ORIGIN_TOKEN"
+   fly deploy . --config deploy/fly/fly.example.toml --app "$FLY_APP" --ha=false
+   fly machine list --app "$FLY_APP"
+   fly volumes list --app "$FLY_APP"
+   curl -fsS "https://$FLY_APP.fly.dev/api/v1/health"
+   ```
+
+3. Initialize the quota ledger once as described below. Stage `TINYBOS_FLY_MACHINE_ID` with the verified ID and `WEATHER_PROVIDER=noaa` with `fly secrets set --stage --app "$FLY_APP"`. Redeploy the checked configuration with `--ha=false`; confirm the machine and volume IDs. Liveness without credentials returns only `{"status":"ok"}`. Check that unauthenticated `/api/v1/weather` returns 404, then check that an authenticated request returns a recent KBOS observation and that authenticated health reports the polling timestamp. Never include a token in a URL, shared terminal output or shell tracing.
+4. Copy `deploy/edge/wrangler.example.jsonc` locally. Point it at `https://$FLY_APP.fly.dev` and confirm the routes contain only `/api/v1/weather` on the approved host. Set the same secret on the Worker, validate on an approved staging route where available, then deploy the exact production route. Verify `https://tinybos.com/api/v1/weather` is JSON, even in the absence of a valid observation. Check a repeated GET and a GET with arbitrary query parameters and ensure the pilot path and Pages navigation are untouched. Verify a failed origin fetch returns a 502 without cache headers that permit storage.
+5. With approval, run `gh variable set TINYBOS_WEATHER_ENABLED --body 1 --repo douglastkaiser/tinybos`, then `gh workflow run ci.yml --ref main --repo douglastkaiser/tinybos`. Verify the deployed version, the Boston clock, the KBOS readout and source link, Demo traffic, and manual `?environment=day`, `twilight`, `night`, `rain`, `snow`, and `fog`. Ambient links use `?ambient=1`, optionally with `&camera=drift`. Watch a fresh report, a temporary unavailable origin, and the next successful report. A prior report ages to stale after 90 minutes and drops at three hours.
+6. At launch, inspect Fly usage and metrics plus Cloudflare Worker analytics for requests, errors and origin traffic. Check CPU, memory, restarts, failed health checks, NOAA observation age and Fly egress daily in the first week. Use organization spend notifications where supported. If configurable alerts are unavailable, name an owner for manual review. Use $4.50 projected Fly spend, $12 projected total spend, and 75,000 Worker requests/day as review thresholds. Confirm the account's alert settings and any existing charges before calling billing controls verified. Alerting is independent of rollback.
+7. To stop delivery, restore the prior Pages build or clear the weather build variable and redeploy. Remove the weather Worker route and set `WEATHER_PROVIDER=off` if ingestion must stop. Allow up to 60 seconds for any cached response and verify the interruption on the public URL. Preserve the quota volume. Shut down the Machine only if needed, as that stops all origin feeds and leaves storage billable.
+
 ## Preferred backend and controls
 
 Use Fly.io for the initial Fastify backend, subject to provisioning approval. Start in `iad` with one `shared-cpu-1x` Machine, 512 MB RAM and one 1 GB `tinybos_data` volume at `/var/data`. The local container uses the pinned Node and pnpm versions, a frozen install, `HOST=0.0.0.0 PORT=8787 pnpm api` and `/api/v1/health`. The [Dockerfile](deploy/fly/Dockerfile) starts the application as the unprivileged `node` user. The [Fly config](deploy/fly/fly.example.toml) defaults both upstreams to `off`, keeps Proxy autostop and autostart off, and uses a rolling deployment strategy. Standalone Pages retains Demo traffic and the LiveATC directory link. [Fly config reference](https://docs.fly.io/reference/configuration) · [Fly volume behavior](https://docs.fly.io/volumes/overview)
@@ -90,7 +113,7 @@ For an approved same-origin routing deployment, copy `deploy/edge/wrangler.examp
 ### Activate an authorized aircraft pilot and public delivery
 
 1. Obtain the two scopes described in [DATA_SOURCES.md](DATA_SOURCES.md). Start with authorized pilot access for the exact host, provider, Boston radius and cadence. At five seconds, a 30-minute session consumes up to 360 attempts before warm-up, and six sessions need up to 2,160. For a candidate plan with two minutes of warm-up per session, budget at most 384 per window, 2,304 across six windows. If allowed by the provider, use a 2,400 lifetime cap and an 800 rolling-day cap, schedule no more than two windows in any rolling 24 hours, and keep the same pilot ID and a single expiry of at most seven days. The 360-attempt default is for a single short evaluation. Lower approved limits take precedence. A reduced cadence or incomplete pilot must still meet the coverage evidence and latency requirements before public enablement.
-2. Configure the backend vars for `pilot`, the provider and the explicit budget. Start the approved Machine only for each scheduled session and stop it between sessions. With Fly Proxy autostart disabled, viewer or operator requests cannot wake a stopped Machine. Use the bearer token from an authorized operator client against the origin's `/api/v1/pilot/state` and `/api/v1/health`. Confirm `/api/v1/state` returns 404. Operator sampling of the local snapshot does not create upstream requests. Score [Boston movement coverage and lag](ROADMAP.md) and document the deployment restart, 429, recovery and quota rollover results. Keep identifiers and retention within the agreed scope.
+2. Configure the backend vars for `pilot`, the provider and the explicit budget. Run upstream aircraft only inside each approved window. On a weather-serving origin, use the provider-off update in the coverage commands between sessions. On a pilot-only origin, stop the Machine between sessions. With Fly Proxy autostart disabled, viewer or operator requests cannot wake a stopped Machine. Use the bearer token from an authorized operator client against the origin's `/api/v1/pilot/state` and `/api/v1/health`. Confirm `/api/v1/state` returns 404. Operator sampling of the local snapshot does not create upstream requests. Score [Boston movement coverage and lag](ROADMAP.md) and document the deployment restart, 429, recovery and quota rollover results. Keep identifiers and retention within the agreed scope.
 3. When Boston results pass and Work records approval for anonymous normalized JSON and display, set `AIRCRAFT_DELIVERY=public` with the matching evidence reference and expiry. Verify the same disk and quota continue. Add the state's exact edge route, validate ETags and provider attribution, and load test on the approved host. Live replies carry `no-store` to make the kill switch immediate at the edge. A later 1–2 s edge TTL requires measured origin pressure, approved caching scope and a purge procedure.
 4. On release approval, set `TINYBOS_AIRCRAFT_MODE=live` and run the verified main workflow. Verify the demo fallback deployment is available, source age and outage labels are correct, and egress is within budget.
 
@@ -126,3 +149,26 @@ Render Hobby remains an alternative with a single `0.5c-512mb` web service, manu
 ### Local verification
 
 `pnpm build` and `pnpm preview` serve the standalone build. Add `?environment=day`, `twilight`, `night`, `rain`, `snow` or `fog` to choose a fixed Boston time and, where applicable, explicitly synthetic weather. To test only the authorized NOAA endpoint locally, run `WEATHER_PROVIDER=noaa AIRCRAFT_PROVIDER=off pnpm api`, build with `VITE_WEATHER_ENABLED=1 pnpm build`, then set `TINYBOS_API_PROXY=http://127.0.0.1:8787` on the preview. A Node 24 environment requiring an outbound HTTP proxy can use `NODE_USE_ENV_PROXY=1` with its configured proxy and trusted CA. `pnpm build:replay` enables the independent demo audio fixture for `?radio=test`, alongside labeled fixture traffic. The regular production bundle excludes the test audio.
+
+### Run an approved adsb.fi coverage window
+
+Keep the normal standby release on `AIRCRAFT_PROVIDER=off`, with weather independently configured. Record its immutable image from `fly image show --app "$FLY_APP"`, the bound Machine and volume IDs, and the location of the existing ledger. Supply these values in a private operator shell after approval.
+
+```sh
+# Values come from the private Work evidence, the approved budget and secret store.
+# PILOT_IMAGE is the reviewed guarded image. Keep the same PILOT_ID across windows.
+fly secrets set --stage --app "$FLY_APP" \
+  AIRCRAFT_PROVIDER=adsb-fi AIRCRAFT_DELIVERY=pilot \
+  AIRCRAFT_APPROVAL_REF="$PILOT_APPROVAL_REF" AIRCRAFT_APPROVAL_EXPIRES="$PILOT_EXPIRES" \
+  AIRCRAFT_PILOT_ID="$PILOT_ID" AIRCRAFT_PILOT_TOKEN="$AIRCRAFT_PILOT_TOKEN" \
+  AIRCRAFT_DAILY_QUOTA="$PILOT_DAILY_ATTEMPTS" AIRCRAFT_PILOT_ATTEMPTS="$PILOT_TOTAL_ATTEMPTS" \
+  AIRCRAFT_POLL_MS="$PILOT_POLL_MS"
+fly deploy . --config deploy/fly/fly.example.toml --app "$FLY_APP" --image "$PILOT_IMAGE" --ha=false
+TINYBOS_PILOT_ORIGIN="https://$FLY_APP.fly.dev" pnpm exec tsx tools/ops/pilot-sample.ts > "$PILOT_METRICS_PATH"
+fly secrets set --stage --app "$FLY_APP" AIRCRAFT_PROVIDER=off
+fly deploy . --config deploy/fly/fly.example.toml --app "$FLY_APP" --image "$PILOT_IMAGE" --ha=false
+```
+
+Export the bearer from the Work-approved store for the sampler, then unset it. Run the two shutdown commands even when sampling fails. Verify authenticated diagnostics before starting the 30-minute scored window and the provider-off state after. On a weather-serving origin, rolling updates between windows preserve weather outside the brief restart. If disabling aircraft fails, immediately stop the bound Machine and follow the rollback procedure.
+
+The sampler polls only the authenticated origin snapshot. It emits counts, observation-to-ingest and observation-to-operator-fetch lag, update intervals, gaps over 15 seconds and restart counts. It writes no identifiers or coordinates. The operator-fetch metric does not measure browser rendering. Use a separately authorized private browser preview and record the timestamp of the first rendered frame for each sampled reported fix to score observation-to-browser lag. Record reference provenance and manually match observations against the authorized independent movements using the [roadmap rubric](ROADMAP.md#measurement-protocols). Report the observation window, runway configuration, terminal, movement class, matched and unmatched counts, taxi-segment fraction, clocks and any insufficient evidence. No public Pages flag or Worker state route is needed for the pilot.

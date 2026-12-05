@@ -44,3 +44,17 @@ test.describe('mobile night radio sheet', () => {
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(844);
   });
 });
+
+test('ambient link respects reduced motion and returns to the same manual map', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?ambient=1&camera=drift&environment=twilight&quality=low');
+  const map = page.getByRole('region', { name: 'Interactive airport map' });
+  await expect(map.locator('canvas[data-rendered]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Gentle camera movement' })).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Exit ambient view' })).toBeVisible();
+  await expect(page.getByText('Demo traffic')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Reset view' })).toBeVisible();
+  await expect(page).toHaveURL(/\?environment=twilight&quality=low$/);
+  await expect(page.locator('.weather summary')).toHaveAttribute('data-phase', 'Twilight');
+});

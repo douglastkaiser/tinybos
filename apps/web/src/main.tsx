@@ -58,7 +58,8 @@ function App() {
   const demo = useMemo(() => demoProvider(airport), [airport]);
   const [selected, select] = useState('');
   const [following, follow] = useState('');
-  const [ambient, setAmbient] = useState(false);
+  const [ambient, setAmbient] = useState(query.get('ambient') === '1');
+  const [drift, setDrift] = useState(query.get('camera') === 'drift');
   const [orbit, setOrbit] = useState(false);
   const [credits, setCredits] = useState(false);
   const [radioOpen, setRadioOpen] = useState(false);
@@ -124,7 +125,15 @@ function App() {
       if (loaded) Object.values(loaded.lights).forEach(geometry => geometry.dispose());
     };
   }, [low]);
-  const interrupt = useCallback(() => follow(''), []);
+  const interrupt = useCallback(() => { follow(''); setDrift(false); }, []);
+  useEffect(() => {
+    const url = new URL(location.href);
+    if (ambient) url.searchParams.set('ambient', '1');
+    else url.searchParams.delete('ambient');
+    if (ambient && drift) url.searchParams.set('camera', 'drift');
+    else url.searchParams.delete('camera');
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }, [ambient, drift]);
   function move(action: CameraAction) {
     interrupt();
     setSequence(previous => ({action, serial:previous.serial+1}));
@@ -152,6 +161,7 @@ function App() {
 
   const exitAmbient = useCallback(() => {
     setAmbient(false);
+    setDrift(false);
     if (document.fullscreenElement === experience.current) void document.exitFullscreen().catch(() => {});
   }, []);
   useEffect(() => {
@@ -160,6 +170,7 @@ function App() {
       else if (enteredFullscreen.current) {
         enteredFullscreen.current = false;
         setAmbient(false);
+        setDrift(false);
       }
     }
     function onKey(event: KeyboardEvent) {
@@ -177,11 +188,12 @@ function App() {
     if (ambient) { exitAmbient(); return; }
     setCredits(false);
     setRadioOpen(false);
+    choose('');
     setAmbient(true);
     void experience.current?.requestFullscreen?.().catch(() => {});
   }
 
-  return <main ref={experience} className="experience" data-ambient={ambient}>
+  return <main ref={experience} className="experience" data-ambient={ambient} data-visible={onScreen}>
     <div ref={map} className="map" role="region" aria-label="Interactive airport map" tabIndex={0}
       onPointerDown={event => event.currentTarget.focus({preventScroll:true})}
       onKeyDown={event => {
@@ -200,13 +212,13 @@ function App() {
           <Lighting environment={environment} low={low} />
           <Harbor model={mesh} low={low} environment={environment} reduced={reduced} />
           <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
-          <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced}
+          <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
           {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} />
             : <ObservedFleet provider={feed.engine} ids={ids} select={choose} selected={selectedId} />}
           <PlaceLabels airport={airport} elements={elements} provider={demoMode ? demo : feed.engine}
             selected={selectedId} reduced={reduced} trackElement={aircraftLabel} />
-          <RenderFrame />
+          <RenderFrame limit={ambient} continuous={!reduced} />
         </Canvas>
       </MapBoundary>}
     </div>
@@ -239,6 +251,10 @@ function App() {
       <button title="North up" aria-label="North up" className="compass" onClick={() => move('north')}>
         <span ref={compass}><Icon name="north" /></span><small>N</small></button>
       <div className="rail">
+        {ambient && !reduced && <button className="ambient-camera" title="Gentle camera movement"
+          aria-label="Gentle camera movement" aria-pressed={drift} onClick={() => setDrift(!drift)}>
+          <Icon name="orbit" />
+        </button>}
         <button title="Zoom in" aria-label="Zoom in" onClick={() => move('in')}><Icon name="plus" /></button>
         <button title="Zoom out" aria-label="Zoom out" onClick={() => move('out')}><Icon name="minus" /></button>
         <button title="Orbit mode" aria-label="Orbit mode" aria-pressed={orbit} onClick={() => {
@@ -270,7 +286,7 @@ function App() {
           </time>
         </small>}
       </div>
-      <button onClick={() => follow(following ? '' : selected)}>{following ? 'Stop following' : 'Follow'}</button>
+      <button onClick={() => { setDrift(false); follow(following ? '' : selected); }}>{following ? 'Stop following' : 'Follow'}</button>
       <button aria-label="Close aircraft" onClick={() => choose('')}><Icon name="close" /></button>
     </aside>}
     {credits && <aside className="credits">

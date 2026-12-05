@@ -30,7 +30,7 @@ export function WeatherReadout({ at, weather, phase, manual, enabled }: {
         ].filter(Boolean).join(' · ') || 'Conditions unavailable'}</p>
         {!manual && <a href="https://aviationweather.gov/data/api/">NOAA Aviation Weather Center</a>}
       </>}
-      <p>Boston local solar time. Airport lights are illustrative.</p>
+      <p>Lighting follows the sun at Logan. Clouds, haze, precipitation and airport lights are illustrative.</p>
     </div>
   </details>;
 }

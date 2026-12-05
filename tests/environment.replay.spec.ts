@@ -47,3 +47,33 @@ test('browser shows age and only uses a current or explicitly stale KBOS METAR',
   await page.reload();
   await expect(page.locator('summary')).toContainText(/METAR · (9|10) min old/);
 });
+
+test('weather keeps Boston lighting through a backend failure and refreshes when the tab returns', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  let failed = false;
+  await page.route('**/api/v1/weather', route => failed
+    ? route.fulfill({ status: 502 })
+    : route.fulfill({ json: { observation: {
+      station: 'KBOS', observedAtMs: Date.now() - 2 * 60_000, cloud: 'OVC',
+      visibilitySm: 3, visibilityAtLeast: false, windFromDeg: 160, windKt: 9, gustKt: null, precipitation: 'rain',
+    } } }));
+  const setHidden = (value: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, value);
+  await page.goto('/?quality=low');
+  await expect(page.locator('.precipitation')).toHaveAttribute('data-kind', 'rain');
+  await setHidden(true);
+  failed = true;
+  const outage = page.waitForResponse(response => response.url().endsWith('/api/v1/weather') && response.status() === 502);
+  await setHidden(false);
+  await outage;
+  await expect(page.locator('.precipitation')).toHaveAttribute('data-kind', 'rain');
+  await expect(page.locator('.weather-time')).toContainText(/\b(EST|EDT)\b/);
+  await setHidden(true);
+  failed = false;
+  const recovery = page.waitForResponse(response => response.url().endsWith('/api/v1/weather') && response.ok());
+  await setHidden(false);
+  await recovery;
+  await expect(page.locator('.weather summary')).toContainText(/METAR · [12] min old/);
+});

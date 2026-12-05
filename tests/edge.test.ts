@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { proxy } from '../deploy/edge/worker';
 
 test('edge routes normalize cache keys, isolate the private pilot and forward aircraft conditionals', async () => {
-  const env = { API_ORIGIN: 'https://origin.example.test', TINYBOS_ORIGIN_TOKEN: 'local-test-placeholder' };
+  const env = { API_ORIGIN: 'https://origin.example.test', TINYBOS_ORIGIN_TOKEN: 'local-test-placeholder-32-character-secret' };
   const stored = new Map<string, Response>();
   const cache = {
     async match(request: Request) { return stored.get(request.url)?.clone(); },
@@ -33,5 +33,8 @@ test('edge routes normalize cache keys, isolate the private pilot and forward ai
   for (let i = 0; i < 2; i++) {
     assert.equal((await get('/api/v1/state', { 'if-none-match': 'W/"version"' })).status, 304);
   }
+  assert.equal(calls, 3);
+  assert.equal((await proxy(new Request('https://preview.example.test/api/v1/weather'),
+    { ...env, API_ORIGIN: 'http://origin.example.test' }, cache, upstream)).status, 503);
   assert.equal(calls, 3);
 });
