@@ -19,6 +19,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
   const anim = useRef<{target: Vector3; position: Vector3; zoom: number} | null>(null);
   const projector = useRef(localFrame(airport.origin));
   useEffect(() => { projector.current = localFrame(airport.origin); }, [airport]);
+  const followShift = useRef(new Vector3());
   const initial = useRef(false);
   const last = useRef(-1);
 
@@ -84,17 +85,24 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
 
     if (anim.current) {
       const {target, position, zoom} = anim.current;
-      const factor = reduced ? 1 : 1-Math.exp(-14*delta);
+      const factor = reduced ? 1 : 1 - Math.exp(-11 * Math.min(delta, .05));
       control.target.lerp(target, factor);
       ortho.position.lerp(position, factor);
       ortho.zoom = MathUtils.lerp(ortho.zoom, zoom, factor);
       ortho.updateProjectionMatrix();
-      if (ortho.position.distanceToSquared(position) < .01 && Math.abs(ortho.zoom-zoom) < .001) anim.current = null;
+      if (ortho.position.distanceToSquared(position) < .01 && Math.abs(ortho.zoom - zoom) < .001) {
+        control.target.copy(target);
+        ortho.position.copy(position);
+        ortho.zoom = zoom;
+        ortho.updateProjectionMatrix();
+        anim.current = null;
+      }
     } else if (following) {
       const aircraft = provider.sample(following, simulationTime(clock.elapsedTime, reduced));
       if (aircraft) {
-        const shift = new Vector3(aircraft.position[0], 0, aircraft.position[2]).sub(control.target)
-          .multiplyScalar(reduced ? 1 : 1-Math.exp(-6*delta));
+        const [x, y, z] = aircraft.position;
+        const shift = followShift.current.set(x, Math.max(0, y - 5), z).sub(control.target)
+          .multiplyScalar(reduced ? 1 : 1 - Math.exp(-4.8 * Math.min(delta, .05)));
         control.target.add(shift); ortho.position.add(shift);
       }
     }

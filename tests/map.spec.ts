@@ -40,6 +40,19 @@ test('desktop paints the model, handles pan, zoom, orbit, selection, follow and 
   expect(errors).toEqual([]);
 });
 
+test('ambient view keeps the scene and traffic provenance visible and can be dismissed', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await load(page, '/?environment=night');
+  await page.getByRole('button', { name: 'Ambient view' }).click();
+  await expect(page.getByRole('heading', { name: /Boston Logan/ })).toBeHidden();
+  await expect(page.getByRole('status').filter({ hasText: 'Demo traffic' })).toBeVisible();
+  await expect(page.getByRole('link', { name: /OpenStreetMap contributors/ })).toBeVisible();
+  await expect(page.locator('canvas[data-rendered]')).toBeVisible();
+  await page.getByRole('button', { name: 'Exit ambient view' }).click();
+  await expect(page.getByRole('heading', { name: /Boston Logan/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ambient view' })).toBeFocused();
+});
+
 test('production prototype renders using only same-origin assets', async ({page, request, baseURL}) => {
   const origin = new URL(baseURL!).origin;
   const external: string[] = [];
