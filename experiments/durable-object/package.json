@@ -1,0 +1,14 @@
+{
+  "name": "tinybos-local-durable-object-poc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test local.test.mjs",
+    "typecheck": "tsc --project tsconfig.json"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "4.20260730.0",
+    "typescript": "5.9.3"
+  }
+}
