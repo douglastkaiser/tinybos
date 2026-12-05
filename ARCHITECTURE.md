@@ -30,6 +30,12 @@ Pin the FAA chart/NASR cycle, OSM extract date, aerial survey vintage and AOI. S
 
 Build source layers separately before a deterministic assembly: shoreline/water, runways and marking paths, taxiways/aprons, massing/hero buildings and off-airport context. Resolve conflicting geometry with a versioned manual patch carrying evidence. Avoid simplification that breaks shared polygon boundaries or runway centerlines. Export content-hashed GLBs by scene sector/LOD, with provenance, anchor coordinates, bounds, credits, checksums and output sizes in a manifest. Build initial perimeter and runway meshes first. Lazy-load hero details and noncritical scenery. Review attribution and availability of any derivative database before deploying.
 
+## M2.9 Cloudflare backend
+
+The production design isolates weather, aircraft and transit acquisition in separate SQLite-backed Durable Object components. Each component owns its provider authorization, persisted request budget, schedule and latest normalized data. Reserve upstream requests transactionally before fetching and fail closed on ledger errors. Treat alarms as at-least-once events and persist acquisition eligibility across restarts. Fastify and Cloudflare use the same provider adapters and observation contracts.
+
+Weather is the first production feature. It serves the existing KBOS endpoint independently of Demo traffic. The aircraft WebSocket prototype uses the deterministic 120-aircraft replay, complete snapshots and hibernating connections in the fixture environment. Acquisition stops when demand expires. Production transit stays disabled until separately authorized. [Deployment and Free plan budgets](DEPLOYMENT.md#m29-cloudflare-workers-free-rollout)
+
 ## Aircraft ingest and delivery
 
 - One Fastify process owns each feed. A non-overlapping timer polls independently of viewer traffic. It validates input, counts every attempt against a rolling daily quota, times out requests, honors Retry-After and backs off with jitter. Once the immediate retry budget is used, probes run at least a minute apart. Fixture quota is in memory. In live/pilot modes SQLite atomically charges before the request and persists the rolling 24-hour budget, provider cooldown and pilot lifetime cap. On Fly.io, one authorized Machine mounts the quota volume. The container takes an exclusive volume lock and checks the Machine ID before allowing upstream polling. The ledger must already exist, and losing or replacing it halts ingestion. The runtime switch clears cached tracks and aborts ingestion on shutdown.

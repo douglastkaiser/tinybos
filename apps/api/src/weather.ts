@@ -101,10 +101,14 @@ export class WeatherCache {
   }
 }
 
-export function noaaWeather(request = fetch) {
-  const read = jsonTransport(METAR_URL, { 'user-agent': 'TinyBOS weather (https://tinybos.com)' }, async (url, init) => {
-    const response = await request(url, init);
+export function noaaMetarTransport(request = fetch) {
+  return jsonTransport(METAR_URL, { 'user-agent': 'TinyBOS weather (https://tinybos.com)' }, async (url, init) => {
+    // Workerd only supports follow or manual. jsonTransport rejects the returned 3xx.
+    const response = await request(url, { ...init, redirect: 'manual' });
     return response.status === 204 ? new Response('[]') : response;
   });
-  return new WeatherCache(read);
+}
+
+export function noaaWeather(request = fetch) {
+  return new WeatherCache(noaaMetarTransport(request));
 }

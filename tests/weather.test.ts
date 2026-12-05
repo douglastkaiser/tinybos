@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Ingestion } from '../apps/api/src/ingestion';
 import { createServer } from '../apps/api/src/server';
-import { normalizeMetar, WeatherCache } from '../apps/api/src/weather';
+import { noaaMetarTransport, normalizeMetar, WeatherCache } from '../apps/api/src/weather';
 import { environmentAt, environmentPreset, sunElevation } from '../apps/web/src/world/environment';
 import { WEATHER_EXPIRES_MS } from '../packages/contracts/weather';
 
@@ -10,6 +10,28 @@ const now = Date.parse('2026-12-04T20:00:00Z');
 // Synthetic KBOS METAR fields from the documented AWC schema.
 const row = { icaoId: 'KBOS', obsTime: now / 1000, clouds: [{ cover: 'FEW' }, { cover: 'BKN' }],
   visib: '10+', wdir: 'VRB', wspd: 8, wgst: 14, wxString: '-SHRASN BR' };
+
+test('the shared NOAA transport requests only KBOS and preserves empty reports and throttling', async () => {
+  const signal = new AbortController().signal;
+  const noReport = noaaMetarTransport(async (url, init) => {
+    assert.equal(url, 'https://aviationweather.gov/api/data/metar?ids=KBOS&format=json');
+    assert.equal(init?.signal, signal);
+    assert.equal(init?.redirect, 'manual');
+    assert.equal(new Headers(init?.headers).get('user-agent'), 'TinyBOS weather (https://tinybos.com)');
+    return new Response(null, { status: 204 });
+  });
+  assert.deepEqual(await noReport(signal), []);
+
+  const throttled = noaaMetarTransport(async () => new Response(null, {
+    status: 429, headers: { 'retry-after': '600' },
+  }));
+  await assert.rejects(throttled(signal), { status: 429, retryAfterMs: 600_000 });
+
+  const redirected = noaaMetarTransport(async () => new Response(null, {
+    status: 302, headers: { location: 'https://example.test' },
+  }));
+  await assert.rejects(redirected(signal), { status: 302 });
+});
 
 test('METAR validates station, timestamp and filters present weather without using accumulation', () => {
   const weather = normalizeMetar([row, { ...row, icaoId: 'KJFK' }, { ...row, obsTime: now },

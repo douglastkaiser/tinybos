@@ -1,0 +1,33 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tinybos-weather",
+  "main": "weather.ts",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": { "WEATHER_PROVIDER": "off", "WEATHER_ATTEMPTS_PER_DAY": "300" },
+  "durable_objects": { "bindings": [{ "name": "KBOS_WEATHER", "class_name": "KbosWeather" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["KbosWeather"] }],
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "routes": [{ "pattern": "tinybos.com/api/v1/weather", "zone_name": "tinybos.com" }],
+  "env": {
+    "staging": {
+      "name": "tinybos-weather-staging",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": { "WEATHER_PROVIDER": "off", "WEATHER_ATTEMPTS_PER_DAY": "12" },
+      "durable_objects": { "bindings": [{ "name": "KBOS_WEATHER", "class_name": "KbosWeather" }] },
+      "triggers": { "crons": ["*/15 * * * *"] }
+    },
+    "fixture": {
+      "name": "tinybos-weather-fixture",
+      "workers_dev": false,
+      "preview_urls": false,
+      "routes": [],
+      "vars": { "WEATHER_PROVIDER": "off", "WEATHER_ATTEMPTS_PER_DAY": "1" },
+      "durable_objects": { "bindings": [{ "name": "KBOS_WEATHER", "class_name": "KbosWeather" }] },
+      "triggers": { "crons": [] }
+    }
+  }
+}
