@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import console from 'node:console';
+import { URL } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 
@@ -16,8 +19,9 @@ const { replayFrame, normalizeAdsbLol } = await import('data:text/javascript;bas
 const gzip = value => gzipSync(JSON.stringify(value)).byteLength;
 const packedFields = [
   'callsign', 'coordinateRef', 'latDeg', 'lonDeg', 'groundState', 'groundSpeedMps',
-  'trueTrackDeg', 'altitude', 'method',
+  'trueTrackDeg', 'altitude', 'method', 'identity', 'trueHeadingDeg',
 ];
+const optionalFields = new Set(['identity', 'trueHeadingDeg']);
 const totals = { full: 0, delta: 0 };
 let samples = 0;
 for (let index = 1; index <= 48; index += 1) {
@@ -35,19 +39,23 @@ for (let index = 1; index <= 48; index += 1) {
     const values = packedFields.flatMap((key, bit) => {
       if (old && JSON.stringify(old[key]) === JSON.stringify(track[key])) return [];
       mask |= 1 << bit;
-      return [track[key]];
+      return [track[key] ?? null];
     });
     return [track.id, track.positionAgeMs, mask, ...values];
   });
   const delta = { base: index - 1, sequence: index, sourceAtMs: now, receivedAtMs: now, removed, changes };
-  const reconstructed = changes.map(([id, age, mask, ...values]) => {
+  const wire = JSON.parse(JSON.stringify(delta));
+  const reconstructed = wire.changes.map(([id, age, mask, ...values]) => {
     const restored = {
       ...base.get(id), id, sourceAtMs: now, receivedAtMs: now,
       positionAtMs: now - age, positionAgeMs: age,
     };
     let offset = 0;
     packedFields.forEach((key, bit) => {
-      if (mask & (1 << bit)) restored[key] = values[offset++];
+      if (!(mask & (1 << bit))) return;
+      const value = values[offset++];
+      if (value === null && optionalFields.has(key)) delete restored[key];
+      else restored[key] = value;
     });
     return restored;
   });

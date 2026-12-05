@@ -1,3 +1,5 @@
+import console from 'node:console';
+
 // Steady 30-day estimates. USD, pre-credit, before provider fees and taxes.
 const month = 30 * 86_400;
 const million = 1e6;

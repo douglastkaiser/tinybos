@@ -1,6 +1,8 @@
 # TinyBOS backend hosting decision
 
-December 5, 2026 · TinyBOS main reviewed at `9f95d8e`
+December 5, 2026 · Original model and emulator baseline at `9f95d8e`
+
+The [implementation handoff](HANDOFF.md) records the approved Workers Free decision and re-verification on `83c456a`. With the newer identity-enabled fixture, the measured sample grew to 2,582 bytes gzip. The packed-delta benchmark averaged 2,579 vs. 861 bytes across 32 pairs. The cost model retains its 4 kB payload assumption.
 
 **Recommendation.** Keep Cloudflare Pages and the existing Direct Upload workflow. Prepare a small Workers Free weather-only path using a SQLite Durable Object and benchmark it with a private hosted fixture on a later approval. Keep Fastify intact as the reference and fallback. If aircraft rights clear, port the quota/scheduling boundary first and use an authorized operator-only HTTP pilot. Before public activation, verify the existing HTTP path at realistic demand and build a hibernation-capable streaming path if it will exceed the Free request envelope. A separate test release should prove daily SQL charges, session churn, reconnect, freshness, and the kill switch. This review did not provision, deploy, or change accounts.
 
