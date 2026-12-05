@@ -8,8 +8,8 @@ import type { Airport } from '../geo/airport';
 import type { CameraCommand } from '../world/camera';
 import { simulationTime } from '../world/time';
 
-export function MapCamera({ airport, command, orbit, reduced, following, provider, interrupt, compass }: {
-  airport: Airport; command: CameraCommand; orbit: boolean; reduced: boolean;
+export function MapCamera({ airport, command, orbit, reduced, drift, following, provider, interrupt, compass }: {
+  airport: Airport; command: CameraCommand; orbit: boolean; reduced: boolean; drift: boolean;
   following: string; provider: SceneTraffic; interrupt: () => void;
   compass: { current: HTMLSpanElement | null };
 }) {
@@ -22,6 +22,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
   const followShift = useRef(new Vector3());
   const initial = useRef(false);
   const last = useRef(-1);
+  const tour = useRef<{ seconds: number; azimuth: number; offset: Vector3 } | null>(null);
 
   useEffect(() => {
     const control = new OrbitControls(ortho, gl.domElement);
@@ -31,7 +32,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
     control.minZoom = .65;
     control.maxZoom = 12;
     control.zoomToCursor = true;
-    const start = () => { anim.current = null; interrupt(); };
+    const start = () => { anim.current = null; tour.current = null; interrupt(); };
     control.addEventListener('start', start);
     control.addEventListener('change', () => invalidate());
     controls.current = control;
@@ -83,6 +84,7 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
       initial.current = true;
     }
 
+    if (!drift) tour.current = null;
     if (anim.current) {
       const {target, position, zoom} = anim.current;
       const factor = reduced ? 1 : 1 - Math.exp(-11 * Math.min(delta, .05));
@@ -105,6 +107,18 @@ export function MapCamera({ airport, command, orbit, reduced, following, provide
           .multiplyScalar(reduced ? 1 : 1 - Math.exp(-4.8 * Math.min(delta, .05)));
         control.target.add(shift); ortho.position.add(shift);
       }
+    } else if (drift) {
+      const current = tour.current ??= {
+        seconds: 0, azimuth: control.getAzimuthalAngle(), offset: new Vector3().subVectors(ortho.position, control.target),
+      };
+      current.seconds += Math.min(delta, .05);
+      // Ease away from the current view, then alternate between gentle harbor-side angles.
+      const angle = .26 * (1 - Math.cos(current.seconds * Math.PI / 44));
+      ortho.position.set(
+        control.target.x + Math.hypot(current.offset.x, current.offset.z) * Math.sin(current.azimuth + angle),
+        control.target.y + current.offset.y,
+        control.target.z + Math.hypot(current.offset.x, current.offset.z) * Math.cos(current.azimuth + angle),
+      );
     }
     control.update();
     if (compass.current) compass.current.style.transform = 'rotate(' + (-control.getAzimuthalAngle()) + 'rad)';

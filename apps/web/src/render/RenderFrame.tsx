@@ -1,7 +1,12 @@
+import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 
-export function RenderFrame() {
+export function RenderFrame({ limit, continuous }: { limit: boolean; continuous: boolean }) {
+  const nextFrame = useRef(0);
   useFrame(({ gl, scene, camera }) => {
+    const now = performance.now();
+    if (limit && continuous && now < nextFrame.current) return;
+    nextFrame.current = now + 1000 / 30 - 2;
     gl.render(scene,camera);
     if (gl.info.render.triangles) {
       if (!gl.domElement.dataset.rendered) gl.domElement.dataset.rendered = 'true';

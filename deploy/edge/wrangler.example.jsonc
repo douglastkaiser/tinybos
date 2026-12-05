@@ -4,9 +4,8 @@
   "compatibility_date": "2026-12-04",
   "workers_dev": false,
   "preview_urls": false,
-  "vars": { "API_ORIGIN": "https://replace-with-approved-origin.onrender.com" },
+  "vars": { "API_ORIGIN": "https://replace-with-approved-origin.fly.dev" },
   "routes": [
-    { "pattern": "tinybos.com/api/v1/weather", "zone_name": "tinybos.com" },
-    { "pattern": "tinybos.com/api/v1/state", "zone_name": "tinybos.com" }
+    { "pattern": "tinybos.com/api/v1/weather", "zone_name": "tinybos.com" }
   ]
 }

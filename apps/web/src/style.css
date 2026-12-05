@@ -603,7 +603,7 @@ footer a+a { margin-left:8px; }
 .experience[data-ambient=true] .chooser,
 .experience[data-ambient=true] .place-labels,
 .experience[data-ambient=true] .shade,
-.experience[data-ambient=true] .controls button:not(.ambient-toggle),
+.experience[data-ambient=true] .controls button:not(.ambient-toggle,.ambient-camera),
 .experience[data-ambient=true] .radio,
 .experience[data-ambient=true] .aircraft-detail,
 .experience[data-ambient=true] footer button {
@@ -626,3 +626,5 @@ footer a+a { margin-left:8px; }
     padding-left:9px;
   }
 }
+
+.experience[data-visible=false] .precipitation::before { animation-play-state:paused; }
