@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EXPIRE_MS, FUTURE_SKEW_MS, MAX_TRACKS, type AircraftObservation, type AircraftSnapshot } from '../../../packages/contracts/aircraft';
+import { DAY_MS, type RequestQuota } from './quota';
 import { ProviderError, type AircraftProvider } from './provider';
 
 export interface PollOptions {
@@ -7,13 +8,13 @@ export interface PollOptions {
   timeoutMs: number;
   maxRequestsPerDay: number;
   retryLimit: number;
+  stopAtMs?: number;
 }
-
-const DAY_MS = 86_400_000;
 
 export class Ingestion {
   readonly epoch = randomUUID();
-  readonly metrics = { attempts: 0, failures: 0, rejected: 0, empty: 0, quotaSkips: 0 };
+  readonly source: AircraftProvider['source'] | null;
+  readonly metrics = { lastUpstreamStatus: 0, attempts: 0, failures: 0, rejected: 0, empty: 0, quotaSkips: 0, quotaErrors: 0, rateLimits: 0, groundFixes: 0, airborneFixes: 0, unknownFixes: 0 };
   private readonly tracks = new Map<string, AircraftObservation>();
   private readonly requests: number[] = [];
   private lastSuccessAtMs: number | null = null;
@@ -32,14 +33,15 @@ export class Ingestion {
     private readonly options: PollOptions,
     private readonly now = Date.now,
     private readonly random = Math.random,
-  ) {}
+    private readonly quota?: RequestQuota,
+  ) { this.source = provider?.source ?? null; }
 
   start() {
     if (this.running || !this.provider) return;
     this.running = true;
     const tick = async () => {
       await this.poll();
-      if (this.running) this.timer = setTimeout(tick, Math.min(DAY_MS, Math.max(50, this.nextAt - this.now())));
+      if (this.running) this.timer = setTimeout(tick, Math.min(DAY_MS, Math.max(50, Math.min(this.nextAt, this.options.stopAtMs ?? Infinity) - this.now())));
     };
     void tick();
   }
@@ -55,17 +57,23 @@ export class Ingestion {
 
   async poll() {
     const now = this.now();
+    if (now >= (this.options.stopAtMs ?? Infinity)) this.disable();
     if (!this.provider || this.pending || now < this.nextAt) return;
-    while (this.requests.length && this.requests[0] <= now - DAY_MS) this.requests.shift();
-    if (this.requests.length >= this.options.maxRequestsPerDay) {
-      this.nextAt = this.requests[0] + DAY_MS;
-      this.metrics.quotaSkips++;
+    try {
+      const blockedUntil = this.quota ? this.quota.reserve(now) : this.reserveFixture(now);
+      if (blockedUntil !== null) {
+        this.nextAt = blockedUntil;
+        this.metrics.quotaSkips++;
+        return;
+      }
+    } catch {
+      this.nextAt = now + 60_000;
+      this.metrics.quotaErrors++;
       return;
     }
     const controller = new AbortController();
     this.pending = controller;
     const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs);
-    this.requests.push(now);
     this.metrics.attempts++;
     this.nextAt = now + this.options.intervalMs;
     try {
@@ -82,11 +90,15 @@ export class Ingestion {
           continue;
         }
         this.tracks.set(item.id, item);
+        if (item.groundState === 'ground') this.metrics.groundFixes++;
+        else if (item.groundState === 'air') this.metrics.airborneFixes++;
+        else this.metrics.unknownFixes++;
         this.lastValidPositionAtMs = Math.max(this.lastValidPositionAtMs ?? 0, item.positionAtMs);
       }
       const newest = [...this.tracks.values()].sort((a, b) => b.positionAtMs - a.positionAtMs || a.id.localeCompare(b.id));
       for (const item of newest.slice(MAX_TRACKS)) this.tracks.delete(item.id);
       this.lastSuccessAtMs = receivedAt;
+      this.metrics.lastUpstreamStatus = 200;
       this.lastEmpty = result.empty;
       if (result.empty) this.metrics.empty++;
       this.consecutiveFailures = 0;
@@ -95,15 +107,33 @@ export class Ingestion {
       this.metrics.failures++;
       this.consecutiveFailures++;
       const retryAfter = error instanceof ProviderError ? error.retryAfterMs : 0;
+      const status = error instanceof ProviderError ? error.status : 0;
+      this.metrics.lastUpstreamStatus = status;
+      if (status === 429) this.metrics.rateLimits++;
+      const accessRejected = status === 401 || status === 403;
       const { intervalMs, retryLimit } = this.options;
       const backoff = this.consecutiveFailures <= retryLimit
         ? Math.min(120_000, intervalMs * 2 ** this.consecutiveFailures) * (1 + this.random() * .2)
         : Math.max(60_000, intervalMs);
-      this.nextAt = this.now() + Math.max(intervalMs, backoff, retryAfter);
+      const minimumDelay = accessRejected ? DAY_MS : status === 429 ? 60_000 : 0;
+      this.nextAt = this.now() + Math.max(intervalMs, backoff, retryAfter, minimumDelay);
+      try {
+        this.quota?.defer(this.nextAt);
+      } catch {
+        this.metrics.quotaErrors++;
+      }
+      if (accessRejected) this.disable();
     } finally {
       clearTimeout(timeout);
       this.pending = undefined;
     }
+  }
+
+  private reserveFixture(now: number) {
+    while (this.requests.length && this.requests[0] <= now - DAY_MS) this.requests.shift();
+    if (this.requests.length >= this.options.maxRequestsPerDay) return this.requests[0] + DAY_MS;
+    this.requests.push(now);
+    return null;
   }
 
   private expire(now: number) {
