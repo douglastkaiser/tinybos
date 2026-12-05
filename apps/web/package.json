@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@react-three/fiber": "^9.5.0",
+    "fflate": "0.8.3",
     "meshoptimizer": "1.0.1",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

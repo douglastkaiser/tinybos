@@ -46,8 +46,8 @@ export class AircraftClient {
 
 export function useAircraftFeed(origin: LonLat, mode: TrafficMode) {
   const engine = useMemo(() => new AircraftEngine(origin), [origin]);
-  const [view, setView] = useState<{ ids: string[]; health: FeedHealth; now: number }>({
-    ids: [], health: 'unavailable', now: Date.now(),
+  const [view, setView] = useState<{ ids: string[]; health: FeedHealth; now: number; latestPositionAtMs: number | null }>({
+    ids: [], health: 'unavailable', now: Date.now(), latestPositionAtMs: null,
   });
   useEffect(() => {
     if (mode === 'demo') return;
@@ -58,7 +58,9 @@ export function useAircraftFeed(origin: LonLat, mode: TrafficMode) {
     const update = () => {
       if (document.hidden) return;
       const now = Date.now();
-      setView({ ids: engine.active(now), health: client.health(now), now });
+      const ids = engine.active(now);
+      const latest = ids.reduce((time, id) => Math.max(time, engine.measured(id, now)?.positionAtMs ?? 0), 0);
+      setView({ ids, health: client.health(now), now, latestPositionAtMs: latest || null });
     };
     const poll = async () => {
       if (active || lifetime.signal.aborted || document.hidden) return;
