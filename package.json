@@ -14,6 +14,7 @@
     "build:replay": "VITE_AIRCRAFT_MODE=fixture VITE_WEATHER_ENABLED=1 VITE_RADIO_TEST=1 pnpm --filter @tinybos/web build --outDir dist-replay",
     "test:replay": "pnpm build:replay && TINYBOS_REPLAY=1 playwright test",
     "api": "pnpm --filter @tinybos/api dev",
+    "api:init-quota": "tsx apps/api/src/init-quota.ts",
     "geo": "/usr/bin/python3 tools/geo/build.py",
     "capture": "tsx tools/qa/capture.ts",
     "profile": "tsx tools/qa/profile.ts"

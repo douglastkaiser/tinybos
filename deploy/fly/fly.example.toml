@@ -1,0 +1,41 @@
+# Copy to an operator-local config and set the app after provisioning approval.
+app = "replace-with-approved-tinybos-app"
+primary_region = "iad"
+kill_signal = "SIGTERM"
+kill_timeout = 15
+
+[build]
+  dockerfile = "deploy/fly/Dockerfile"
+  ignorefile = "deploy/fly/Dockerfile.dockerignore"
+
+[deploy]
+  strategy = "rolling"
+  max_unavailable = 1
+
+[env]
+  HOST = "0.0.0.0"
+  PORT = "8787"
+  AIRCRAFT_PROVIDER = "off"
+  WEATHER_PROVIDER = "off"
+  AIRCRAFT_QUOTA_DB = "/var/data/aircraft-quota.sqlite"
+
+[[mounts]]
+  source = "tinybos_data"
+  destination = "/var/data"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = false
+
+  [[http_service.checks]]
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/api/v1/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

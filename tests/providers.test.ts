@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import { ADSB_FI_BOSTON, adsbFiProvider, normalizeAdsbFi } from '../apps/api/src
 import { aircraftRuntime } from '../apps/api/src/aircraft-config';
 import { Ingestion } from '../apps/api/src/ingestion';
 import { adsbLolProvider, jsonTransport, ProviderError } from '../apps/api/src/provider';
-import { DAY_MS, persistentQuota } from '../apps/api/src/quota';
+import { DAY_MS, initializeQuota, persistentQuota } from '../apps/api/src/quota';
 import { createServer } from '../apps/api/src/server';
 
 const time = 1_796_396_400_000;
@@ -47,6 +47,7 @@ test('synthetic adsb.fi v3 fixtures use geographic order, source time, fix age a
 test('persistent quota charges before request, survives reopen, retains rate backoff and isolates plans', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tinybos-quota-'));
   const path = join(dir, 'requests.sqlite');
+  initializeQuota(path);
   const options = { source: 'adsb-fi', daily: 2, intervalMs: 5000 };
   let now = time;
   let requests = 0;
@@ -92,6 +93,7 @@ test('persistent quota charges before request, survives reopen, retains rate bac
 test('pilot cap survives restart and the private HTTP endpoint requires explicit, unexpired scope', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'tinybos-pilot-'));
   const path = join(dir, 'requests.sqlite');
+  initializeQuota(path);
   const window = { id: 'test-session', endsAtMs: time + 120_000, attempts: 1 };
   const options = { source: 'adsb-fi', daily: 100, intervalMs: 5000, window };
   const first = persistentQuota(path, options);
@@ -147,4 +149,72 @@ test('lost provider entitlement clears previously served observations and stops 
   now += DAY_MS;
   await feed.poll();
   assert.equal(reads, 2);
+});
+
+test('missing quota ledger fails closed and replacement halts the running poller', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tinybos-ledger-'));
+  const path = join(dir, 'requests.sqlite');
+  const options = { source: 'adsb-fi', daily: 10, intervalMs: 5000 };
+  let now = time;
+  let reads = 0;
+  try {
+    assert.throws(() => persistentQuota(path, options), /missing or was replaced/);
+    initializeQuota(path);
+    assert.throws(() => initializeQuota(path), { code: 'EEXIST' });
+    const quota = persistentQuota(path, options);
+    const provider = adsbFiProvider(async () => {
+      reads++;
+      return payload(now, surface);
+    }, () => now);
+    const feed = new Ingestion(provider, 'live',
+      { intervalMs: 5000, timeoutMs: 1000, maxRequestsPerDay: 10, retryLimit: 0 }, () => now, Math.random, quota);
+    try {
+      await feed.poll();
+      assert.equal(feed.snapshot().tracks.length, 1);
+      renameSync(path, join(dir, 'original.sqlite'));
+      initializeQuota(path);
+      now += 5000;
+      await feed.poll();
+      assert.equal(feed.metrics.quotaErrors, 1);
+      assert.equal(feed.snapshot().mode, 'off');
+      assert.equal(feed.snapshot().tracks.length, 0);
+      now += DAY_MS;
+      await feed.poll();
+      assert.equal(reads, 1);
+    } finally { quota.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('public aircraft requires origin authentication, keeps snapshots uncached, and expires independently of health', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'tinybos-public-'));
+  const path = join(dir, 'requests.sqlite');
+  const expires = time + 5000;
+  const env = { AIRCRAFT_PROVIDER: 'adsb-fi', AIRCRAFT_DAILY_QUOTA: '10', AIRCRAFT_QUOTA_DB: path,
+    AIRCRAFT_DELIVERY: 'public', AIRCRAFT_APPROVAL_REF: 'fixture-approval', AIRCRAFT_APPROVAL_EXPIRES: new Date(expires).toISOString() };
+  let now = time;
+  const token = 'fixture-origin-token-no-production-value';
+  try {
+    assert.throws(() => aircraftRuntime(env, () => now), /origin token/);
+    assert.throws(() => aircraftRuntime({ ...env, TINYBOS_ORIGIN_TOKEN: token }, () => now), /quota ledger/);
+    const feed = new Ingestion(adsbFiProvider(async () => payload(now, surface), () => now), 'live',
+      { intervalMs: 5000, timeoutMs: 1000, maxRequestsPerDay: 10, retryLimit: 0, stopAtMs: expires }, () => now);
+    const app = createServer(feed, { expires, now: () => now }, undefined, token);
+    try {
+      await feed.poll();
+      const headers = { 'x-tinybos-origin-token': token };
+      const state = await app.inject({ url: '/api/v1/state', headers });
+      assert.equal(state.statusCode, 200);
+      assert.equal(state.headers['cache-control'], 'no-store');
+      assert.equal(state.json().tracks.length, 1);
+      assert.equal((await app.inject('/api/v1/state')).statusCode, 404);
+      assert.equal((await app.inject('/api/v1/weather')).statusCode, 404);
+      assert.equal((await app.inject({ url: '/api/v1/pilot/state', headers })).statusCode, 404);
+      assert.deepEqual((await app.inject('/api/v1/health')).json(), { status: 'ok' });
+      assert.equal((await app.inject({ url: '/api/v1/health', headers })).json().trackCount, 1);
+      now = expires;
+      assert.equal((await app.inject({ url: '/api/v1/state', headers })).statusCode, 404);
+      await feed.poll();
+      assert.equal(feed.snapshot().tracks.length, 0);
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
