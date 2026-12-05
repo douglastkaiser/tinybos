@@ -38,3 +38,28 @@ test('edge routes normalize cache keys, isolate the private pilot and forward ai
     { ...env, API_ORIGIN: 'http://origin.example.test' }, cache, upstream)).status, 503);
   assert.equal(calls, 3);
 });
+
+test('transit cache has its own key and does not cache origin failures', async () => {
+  const env = { API_ORIGIN: 'https://origin.example.test', TINYBOS_ORIGIN_TOKEN: 'local-test-placeholder-32-character-secret' };
+  const entries = new Map<string, Response>();
+  const cache = {
+    async match(request: Request) { return entries.get(request.url)?.clone(); },
+    async put(request: Request, response: Response) { entries.set(request.url, response); },
+  } as unknown as Cache;
+  let calls = 0;
+  const upstream: typeof fetch = async (input, init) => {
+    calls++;
+    assert.equal(new URL(String(input)).search, '');
+    assert.equal(new Headers(init?.headers).get('authorization'), null);
+    if (calls === 1) throw new Error('origin unavailable');
+    return Response.json({ snapshot: { source: 'mbta' } }, { headers: { 'cache-control': 'public, max-age=0, s-maxage=15' } });
+  };
+  const get = (query: string) => proxy(new Request('https://tinybos.com/api/v1/transit?' + query,
+    { headers: { authorization: 'Bearer caller' } }), env, cache, upstream);
+  assert.equal((await get('outage')).status, 502);
+  assert.equal(entries.size, 0);
+  assert.equal((await get('recovery')).status, 200);
+  assert.equal((await get('alternate-key')).status, 200);
+  assert.equal(calls, 2);
+  assert.deepEqual([...entries.keys()], ['https://tinybos.com/api/v1/transit']);
+});
