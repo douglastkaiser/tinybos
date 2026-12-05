@@ -127,3 +127,25 @@ test('normal visits do not show diagnostics or poll disabled providers', async (
   await expect(page.getByText('Demo traffic')).toBeVisible();
   expect(requests).toEqual([]);
 });
+
+test('short landscape keeps map and aircraft controls reachable', async ({ page }) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.goto('/?quality=low&environment=day');
+  const search = page.getByRole('button', { name: 'Search aircraft' });
+  const north = page.getByRole('button', { name: 'North up' });
+  await expect(north).toBeEnabled();
+  const searchBox = (await search.boundingBox())!;
+  const northBox = (await north.boundingBox())!;
+  expect(northBox.y).toBeGreaterThan(searchBox.y + searchBox.height);
+  await search.click();
+  const input = page.getByRole('searchbox');
+  await expect(input).toBeFocused();
+  await input.press('Escape');
+  await expect(search).toBeFocused();
+  await north.click();
+  await page.getByRole('combobox', { name: 'Choose demo aircraft' }).selectOption('BOS 218');
+  const detail = page.getByRole('complementary', { name: 'Selected aircraft' });
+  await expect(detail.getByRole('button', { name: 'Close aircraft' })).toBeInViewport();
+  await detail.getByRole('button', { name: 'Follow', exact: true }).click();
+  await expect(detail.getByRole('button', { name: 'Stop following' })).toBeInViewport();
+});

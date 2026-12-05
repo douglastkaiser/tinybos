@@ -822,3 +822,16 @@ button:disabled { cursor:default; opacity:.45; }
 @media (max-width:600px) {
   .diagnostics { top:max(140px, calc(env(safe-area-inset-top) + 122px)); }
 }
+
+@media (orientation:landscape) and (max-height:500px) {
+  .controls {
+    grid-auto-flow:column;
+    align-items:center;
+    gap:7px;
+    right:max(14px, env(safe-area-inset-right));
+    bottom:max(12px, env(safe-area-inset-bottom));
+  }
+  .rail { display:flex; }
+  .rail button+button { border-top:0; border-left:1px solid #fff2; }
+  .aircraft-preview { height:64px; }
+}
