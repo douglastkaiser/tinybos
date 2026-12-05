@@ -30,7 +30,8 @@ export function aircraftRuntime(env: NodeJS.ProcessEnv, now = Date.now) {
 
   const delivery = env.AIRCRAFT_DELIVERY;
   const approval = env.AIRCRAFT_APPROVAL_REF?.trim();
-  const expires = Date.parse(env.AIRCRAFT_APPROVAL_EXPIRES ?? '');
+  const expiry = env.AIRCRAFT_APPROVAL_EXPIRES ?? '';
+  const expires = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(expiry) ? Date.parse(expiry) : NaN;
   const path = env.AIRCRAFT_QUOTA_DB;
   if ((delivery !== 'pilot' && delivery !== 'public') || !approval || !Number.isFinite(expires) || !path || !isAbsolute(path)) {
     throw new Error('Aircraft authorization, delivery scope, expiry and persistent quota database are required');
@@ -47,6 +48,12 @@ export function aircraftRuntime(env: NodeJS.ProcessEnv, now = Date.now) {
   const provider = source === 'adsb-fi'
     ? adsbFiProvider(undefined, now)
     : adsbLolProvider(adsbLolPointTransport(env.ADSB_LOL_API_KEY ?? ''), now, false);
+  if (delivery === 'public' && (env.TINYBOS_ORIGIN_TOKEN?.length ?? 0) < 32) {
+    throw new Error('Public aircraft delivery requires a strong origin token');
+  }
+  if (delivery === 'pilot' && token === env.TINYBOS_ORIGIN_TOKEN) {
+    throw new Error('Pilot and origin tokens must be distinct');
+  }
   const quota = persistentQuota(path, { source, daily: options.maxRequestsPerDay, intervalMs, window });
   return {
     feed: new Ingestion(provider, 'live', { ...options, stopAtMs: expires }, now, Math.random, quota),

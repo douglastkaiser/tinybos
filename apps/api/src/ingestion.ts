@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { EXPIRE_MS, FUTURE_SKEW_MS, MAX_TRACKS, type AircraftObservation, type AircraftSnapshot } from '../../../packages/contracts/aircraft';
-import { DAY_MS, type RequestQuota } from './quota';
+import { DAY_MS, QuotaLedgerLost, type RequestQuota } from './quota';
 import { ProviderError, type AircraftProvider } from './provider';
 
 export interface PollOptions {
@@ -66,9 +66,10 @@ export class Ingestion {
         this.metrics.quotaSkips++;
         return;
       }
-    } catch {
+    } catch (error) {
       this.nextAt = now + 60_000;
       this.metrics.quotaErrors++;
+      if (error instanceof QuotaLedgerLost) this.disable();
       return;
     }
     const controller = new AbortController();
@@ -119,8 +120,9 @@ export class Ingestion {
       this.nextAt = this.now() + Math.max(intervalMs, backoff, retryAfter, minimumDelay);
       try {
         this.quota?.defer(this.nextAt);
-      } catch {
+      } catch (error) {
         this.metrics.quotaErrors++;
+        if (error instanceof QuotaLedgerLost) this.disable();
       }
       if (accessRejected) this.disable();
     } finally {

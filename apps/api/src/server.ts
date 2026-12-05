@@ -33,7 +33,7 @@ export function createServer(feed: Ingestion, access?: AircraftAccess, weather?:
     const state = feed.snapshot();
     const etag = 'W/"' + state.epoch + '-' + state.sequence + '"';
     reply.header('etag', etag).header('vary', 'Accept-Encoding')
-      .header('cache-control', state.mode === 'live' ? 'no-store' : 'public, max-age=0, s-maxage=2, must-revalidate');
+      .header('cache-control', access || state.mode === 'live' ? 'no-store' : 'public, max-age=0, s-maxage=2, must-revalidate');
     const matches = request.headers['if-none-match']?.split(',').some(tag =>
       tag.trim() === '*' || tag.trim().replace(/^W\//, '') === etag.slice(2));
     if (matches) return reply.code(304).send();
@@ -60,9 +60,10 @@ export function createServer(feed: Ingestion, access?: AircraftAccess, weather?:
   });
   app.get('/api/v1/health', (request, reply) => {
     reply.header('cache-control', 'no-store');
-    if (pilotToken && !authorized(request.headers.authorization)) return { status: 'ok', weather: weather?.health() };
+    if (pilotToken ? !authorized(request.headers.authorization) : !permittedOrigin(request.headers['x-tinybos-origin-token'])) {
+      return { status: 'ok' };
+    }
     const { health, mode, lastSuccessAtMs, lastValidPositionAtMs, tracks } = feed.snapshot();
-    reply.header('cache-control', 'no-store');
     return { source: feed.source, health, mode, lastSuccessAtMs, lastValidPositionAtMs, trackCount: tracks.length, ...feed.metrics, weather: weather?.health() };
   });
   app.addHook('onClose', async () => { feed.disable(); weather?.stop(); });
