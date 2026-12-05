@@ -4,13 +4,17 @@ import { mbtaSl1Transport, normalizeSl1, transitSnapshot } from '../../apps/api/
 import { ProviderError } from '../../apps/api/src/provider';
 import { isTransitSnapshot, TRANSIT_EXPIRES_MS, TRANSIT_POLL_MS, type TransitSnapshot } from '../../packages/contracts/transit';
 
-const PATH = '/operator/transit';
+const OPERATOR_PATH = '/operator/transit';
+const PUBLIC_PATH = '/api/v1/transit';
+const PRODUCTION_HOST = 'tinybos.com';
+const CACHE_MS = 15_000;
 const LEASE_MS = 90_000;
 const headers = { 'cache-control': 'no-store' };
 
 interface Env {
   TRANSIT: { getByName(name: string): { fetch(request: Request): Promise<Response> } };
   TRANSIT_PROVIDER?: string;
+  TRANSIT_SURFACE?: string;
   MBTA_APPROVAL_REF?: string;
   MBTA_APPROVAL_EXPIRES?: string;
   MBTA_API_KEY?: string;
@@ -22,8 +26,8 @@ function policy(env: Env, now: number) {
   const expires = approvalExpiry(env.MBTA_APPROVAL_REF, env.MBTA_APPROVAL_EXPIRES, now);
   const limit = boundedInteger(env.TRANSIT_ATTEMPTS_PER_DAY, 1, 2880);
   const token = env.TINYBOS_ORIGIN_TOKEN;
-  return env.TRANSIT_PROVIDER === 'mbta' && expires && limit && token && token.length >= 32 && token.length <= 128
-    ? { expires, limit } : null;
+  const authorizedSurface = env.TRANSIT_SURFACE === 'production' || (!!token && token.length >= 32 && token.length <= 128);
+  return env.TRANSIT_PROVIDER === 'mbta' && expires && limit && authorizedSurface ? { expires, limit } : null;
 }
 
 interface TransitState {
@@ -59,7 +63,8 @@ export class Sl1Transit {
   async fetch(request: Request) {
     const now = Date.now();
     const active = policy(this.env, now);
-    if (!active || new URL(request.url).pathname !== PATH) return new Response(null, { status: 404, headers });
+    const path = this.env.TRANSIT_SURFACE === 'production' ? PUBLIC_PATH : OPERATOR_PATH;
+    if (!active || new URL(request.url).pathname !== path) return new Response(null, { status: 404, headers });
     const state = this.read();
     if (state.denied_until > now) return new Response(null, { status: 404, headers });
     let lease = state.lease;
@@ -67,23 +72,26 @@ export class Sl1Transit {
       lease = Math.min(now + LEASE_MS, active.expires);
       this.ctx.storage.sql.exec('UPDATE transit SET lease=? WHERE id=1', lease);
     }
-    const at = Math.max(now, this.ledger.read().due);
-    if (at < lease) await wakeAt(this.ctx.storage, at);
-    return Response.json({ snapshot: this.snapshot(state.snapshot, now) }, { headers });
+    const snapshot = this.snapshot(state.snapshot, now);
+    const due = this.ledger.read().due;
+    await wakeAt(this.ctx.storage, Math.min(Math.max(now, due), lease,
+      snapshot ? snapshot.receivedAtMs + TRANSIT_EXPIRES_MS : Infinity));
+    return Response.json({ snapshot }, { headers });
   }
 
   async alarm() {
     const now = Date.now();
     const active = policy(this.env, now);
-    if (!active) return;
     const state = this.read();
-    if (state.lease <= now || state.denied_until > now) {
-      if (state.snapshot) this.ctx.storage.sql.exec('UPDATE transit SET snapshot=NULL WHERE id=1');
-      return;
-    }
+    const usable = active && state.lease > now && state.denied_until <= now;
+    const snapshot = usable ? this.snapshot(state.snapshot, now) : null;
+    if (state.snapshot && !snapshot) this.ctx.storage.sql.exec('UPDATE transit SET snapshot=NULL WHERE id=1');
+    if (!usable) return;
+
     const reservation = await this.ledger.reserve(now, TRANSIT_POLL_MS, active.limit);
-    await wakeAt(this.ctx.storage, Math.min(reservation.due, state.lease, active.expires));
-    const remaining = active.expires - Date.now();
+    await wakeAt(this.ctx.storage, Math.min(reservation.due, this.read().lease, active.expires,
+      snapshot ? snapshot.receivedAtMs + TRANSIT_EXPIRES_MS : Infinity));
+    const remaining = Math.min(active.expires, this.read().lease) - Date.now();
     if (reservation.sequence === null || remaining <= 0) return;
     try {
       const signal = AbortSignal.timeout(Math.min(8000, remaining));
@@ -91,7 +99,7 @@ export class Sl1Transit {
       const payload = await transport(signal);
       signal.throwIfAborted();
       const received = Date.now();
-      if (received >= active.expires) return;
+      if (received >= Math.min(active.expires, this.read().lease)) return;
       const previous: TransitSnapshot | null = this.snapshot(state.snapshot, received);
       const next = transitSnapshot('mbta', normalizeSl1(payload, received), previous, received);
       this.ctx.storage.sql.exec('UPDATE transit SET snapshot=? WHERE id=1', JSON.stringify(next));
@@ -107,10 +115,70 @@ export class Sl1Transit {
   }
 }
 
+interface Execution {
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+function publicReport(snapshot: TransitSnapshot | null, status = 200, head = false) {
+  return new Response(head ? null : JSON.stringify({ snapshot }), {
+    status,
+    headers: { ...headers, 'content-type': 'application/json; charset=utf-8' },
+  });
+}
+
+function cacheLifetime(snapshot: TransitSnapshot, now: number, expires: number) {
+  return Math.floor(Math.min(CACHE_MS, expires - now, snapshot.receivedAtMs + TRANSIT_EXPIRES_MS - now,
+    ...snapshot.vehicles.map(vehicle => vehicle.observedAtMs + TRANSIT_EXPIRES_MS - now)) / 1000);
+}
+
+async function production(request: Request, url: URL, env: Env, ctx: Execution) {
+  if (url.hostname !== PRODUCTION_HOST || url.pathname !== PUBLIC_PATH) return new Response(null, { status: 404, headers });
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
+  }
+  const active = policy(env, Date.now());
+  if (request.method === 'HEAD' || !active) {
+    const response = publicReport(null, 200, request.method === 'HEAD');
+    response.headers.set('x-tinybos-transit', active ? 'enabled' : 'disabled');
+    return response;
+  }
+
+  // Only successful snapshots are cached. All caller queries share one regional key.
+  const cache = (caches as CacheStorage & { default: Cache }).default;
+  const key = new URL(PUBLIC_PATH, 'https://' + PRODUCTION_HOST);
+  key.searchParams.set('cache', 'sl1-v1');
+  key.searchParams.set('approval', env.MBTA_APPROVAL_REF ?? '');
+  key.searchParams.set('expires', String(active.expires));
+  try {
+    const cached = await cache.match(key.href).catch(() => undefined);
+    const upstream = cached ?? await env.TRANSIT.getByName('transit:SL1:v1').fetch(new Request('https://transit.internal' + PUBLIC_PATH));
+    if (upstream.status === 404) return publicReport(null);
+    if (!upstream.ok) return publicReport(null, 503);
+    const { snapshot } = await upstream.json() as { snapshot: unknown };
+    const now = Date.now();
+    if (snapshot === null || now >= active.expires) return publicReport(null);
+    if (!isTransitSnapshot(snapshot) || snapshot.source !== 'mbta') return publicReport(null, 503);
+    if (now - snapshot.receivedAtMs >= TRANSIT_EXPIRES_MS) return publicReport(null);
+    const current = { ...snapshot, vehicles: snapshot.vehicles.filter(vehicle => now - vehicle.observedAtMs < TRANSIT_EXPIRES_MS) };
+    const ttl = cacheLifetime(current, now, active.expires);
+    const response = publicReport(current);
+    response.headers.set('x-tinybos-transit-cache', cached ? 'HIT' : 'MISS');
+    if (!cached && ttl > 0) {
+      const entry = response.clone();
+      entry.headers.set('cache-control', `public, max-age=${ttl}`);
+      ctx.waitUntil(cache.put(key.href, entry).catch(() => {}));
+    }
+    return response;
+  } catch {
+    return publicReport(null, 503);
+  }
+}
+
 export default {
-  async fetch(request: Request, env: Env) {
+  async fetch(request: Request, env: Env, ctx: Execution) {
     const url = new URL(request.url);
-    if (url.pathname !== PATH || url.search || request.method !== 'GET' || !policy(env, Date.now())
+    if (env.TRANSIT_SURFACE === 'production') return production(request, url, env, ctx);
+    if (url.pathname !== OPERATOR_PATH || url.search || request.method !== 'GET' || !policy(env, Date.now())
       || !await bearerAccess(request, env.TINYBOS_ORIGIN_TOKEN)) return new Response(null, { status: 404, headers });
     return env.TRANSIT.getByName('transit:SL1:v1').fetch(request);
   },

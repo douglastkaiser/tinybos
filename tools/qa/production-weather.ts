@@ -22,7 +22,7 @@ async function checkPages() {
     'Pages must serve a SHA-256 build revision');
   console.log('Pages build', build.commit);
 
-  await Promise.all([weatherPath + '?ci=route-scope', '/api/v1/state', '/api/v1/transit', '/api/v1/pilot/state'].map(async path => {
+  await Promise.all([weatherPath + '?ci=route-scope', '/api/v1/state', '/api/v1/pilot/state'].map(async path => {
     const response = await request(path);
     assert.ok(response.status === 404 || (response.ok && response.headers.get('content-type')?.startsWith('text/html')),
       `${path} should stay on the Pages fallback`);

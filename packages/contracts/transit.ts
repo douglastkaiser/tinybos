@@ -5,6 +5,11 @@ export const TRANSIT_EXPIRES_MS = 180_000;
 export const TRANSIT_POLL_MS = 30_000;
 export const TRANSIT_MAX_VEHICLES = 32;
 
+// Terminal-side surface coverage, east of the Ted Williams Tunnel approach.
+export function inSl1TerminalArea(longitude: number, latitude: number) {
+  return longitude >= -71.0235 && longitude <= -71.009 && latitude >= 42.356 && latitude <= 42.375;
+}
+
 export interface TransitVehicle {
   id: string;
   route: '741' | 'Blue';

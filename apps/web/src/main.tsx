@@ -230,7 +230,8 @@ function App() {
           {asset.phase === 'ready' && <>
             <Lighting environment={environment} low={low} />
             <Harbor model={asset.mesh} low={low} environment={environment} reduced={reduced} />
-            {transit.vehicles.length > 0 && <Transit origin={airport.origin} vehicles={transit.vehicles} now={transit.now} />}
+            {transit.samples && transit.vehicles.length > 0 && <Transit origin={airport.origin} vehicles={transit.vehicles}
+              previous={transit.samples.previous} animateFromMs={transit.samples.animateFromMs} now={transit.now} reduced={reduced} />}
             <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
             <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
               following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
