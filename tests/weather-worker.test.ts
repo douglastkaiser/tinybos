@@ -64,6 +64,15 @@ test('one persisted weather owner serves cached observations and backs off acros
   assert.ok(isMetar(initial));
   assert.equal(initial.observedAtMs, now);
   assert.equal(initial.visibilityAtLeast, true);
+  let cached = false;
+  const cacheDeadline = Date.now() + 3000;
+  do {
+    const response = await runtime.dispatchFetch(path);
+    cached = response.headers.get('x-tinybos-weather-cache') === 'HIT';
+    await response.text();
+    if (!cached) await sleep(30);
+  } while (!cached && Date.now() < cacheDeadline);
+  assert.ok(cached, 'a repeat weather read should hit the regional cache');
   const beforeDue = now + 299_000;
   await alarm(beforeDue);
   const views = await Promise.all(Array.from({ length: 50 }, () => snapshot()));
@@ -99,5 +108,9 @@ test('one persisted weather owner serves cached observations and backs off acros
   await tick();
   await alarm(now + WEATHER_EXPIRES_MS + 500_000);
   assert.equal(await snapshot(), null);
+  const disabled = await runtime.dispatchFetch(path);
+  assert.equal(disabled.headers.get('x-tinybos-weather-cache'), null);
+  assert.equal(disabled.headers.get('cache-control'), 'no-store');
+  await disabled.text();
   assert.equal(calls, 4);
 });

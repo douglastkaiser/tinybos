@@ -1,0 +1,211 @@
+name: TinyBOS Cloudflare weather
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cloudflare-weather.yml'
+      - 'deploy/workers/**'
+      - 'tools/qa/production-weather.ts'
+      - 'tests/weather*.test.ts'
+      - 'apps/api/src/weather.ts'
+      - 'apps/api/src/provider.ts'
+      - 'packages/contracts/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Weather operation
+        required: true
+        type: choice
+        default: status
+        options: [status, deploy, disable, rollback, verify-backend, verify-site]
+      approval_ref:
+        description: Opaque owner approval reference for deploy
+        type: string
+      approval_expires:
+        description: UTC expiry for deploy (YYYY-MM-DDTHH:mm:ssZ)
+        type: string
+      rollback_version:
+        description: Known-good Cloudflare Worker version UUID for rollback
+        type: string
+      rollback_state:
+        description: Expected weather state of the rollback version
+        type: choice
+        default: disabled
+        options: [disabled, enabled]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  validate:
+    name: Test and dry-run weather Worker
+    if: github.repository == 'douglastkaiser/tinybos' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx --test tests/weather.test.ts tests/weather-worker.test.ts tests/edge.test.ts
+      - name: Dry-run production config
+        run: pnpm exec wrangler deploy --dry-run --env="" --config deploy/workers/wrangler.weather.jsonc
+      - name: Check public Pages and weather status
+        if: github.event_name == 'pull_request' || inputs.operation == 'status'
+        run: pnpm exec tsx tools/qa/production-weather.ts status
+
+  release:
+    name: Change production weather Worker
+    needs: validate
+    if: >-
+      github.repository == 'douglastkaiser/tinybos' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      contains(fromJSON('["deploy","disable","rollback"]'), inputs.operation)
+    environment: tinybos-weather-production
+    concurrency:
+      group: tinybos-weather-production
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Check authorization and rollback inputs
+        env:
+          OPERATION: ${{ inputs.operation }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVAL_EXPIRES: ${{ inputs.approval_expires }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+        run: |
+          case "$OPERATION" in
+            deploy)
+              if ! [[ "$APPROVAL_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ &&
+                      "$APPROVAL_EXPIRES" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] ||
+                 [[ "$(date -u -d "$APPROVAL_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)" != "$APPROVAL_EXPIRES" ]] ||
+                 [[ "$(date -u -d "$APPROVAL_EXPIRES" +%s)" -le "$(date -u +%s)" ]]; then
+                echo "::error::A fresh UTC expiry and an opaque owner approval reference are required."
+                exit 1
+              fi
+              ;;
+            rollback)
+              if ! [[ "$ROLLBACK_VERSION" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
+                echo "::error::Select an explicit, compatible Cloudflare version UUID."
+                exit 1
+              fi
+              ;;
+            disable) ;;
+            *) exit 1 ;;
+          esac
+      - name: Deploy or roll back with Wrangler
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_API_TOKEN }}
+          OPERATION: ${{ inputs.operation }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVAL_EXPIRES: ${{ inputs.approval_expires }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Set CLOUDFLARE_ACCOUNT_ID and the tinybos-weather-production environment secret CLOUDFLARE_WORKERS_API_TOKEN. See DEPLOYMENT.md."
+            exit 1
+          fi
+
+          api=https://api.cloudflare.com/client/v4
+          cf_get() {
+            curl --fail --silent --show-error --max-time 20 \
+              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$1"
+          }
+          zone_id="$(cf_get "zones?name=tinybos.com&account.id=$CLOUDFLARE_ACCOUNT_ID" |
+            jq -er 'select(.success and (.result | length == 1)) | .result[0].id')"
+          check_routes() {
+            cf_get "zones/$zone_id/workers/routes" | jq -e --arg mode "$1" '
+              .success and
+              (all(.result[];
+                if (.pattern == "tinybos.com/api/v1/weather" or .pattern == "https://tinybos.com/api/v1/weather")
+                then .pattern == "tinybos.com/api/v1/weather" and .script == "tinybos-weather"
+                else .script != "tinybos-weather"
+                end)) and
+              ($mode != "after" or any(.result[]; .pattern == "tinybos.com/api/v1/weather" and .script == "tinybos-weather"))
+            ' > /dev/null
+          }
+          if ! check_routes before; then
+            echo "::error::Weather route ownership conflicts with the checked-in deployment or could not be verified."
+            exit 1
+          fi
+
+          config=(--config deploy/workers/wrangler.weather.jsonc --env="")
+          case "$OPERATION" in
+            deploy)
+              pnpm exec wrangler deploy "${config[@]}" \
+                --var WEATHER_PROVIDER:noaa --var WEATHER_ATTEMPTS_PER_DAY:300 \
+                --var "WEATHER_APPROVAL_REF:$APPROVAL_REF" --var "WEATHER_APPROVAL_EXPIRES:$APPROVAL_EXPIRES"
+              ;;
+            disable)
+              pnpm exec wrangler deploy "${config[@]}" --var WEATHER_PROVIDER:off
+              ;;
+            rollback)
+              pnpm exec wrangler rollback "${config[@]}" "$ROLLBACK_VERSION" \
+                --yes --message "TinyBOS GitHub Actions rollback $GITHUB_RUN_ID"
+              ;;
+          esac
+          check_routes after
+          echo "Cloudflare routes confirm the exact tinybos.com/api/v1/weather binding."
+
+  verify-production:
+    name: Verify production weather
+    needs: [validate, release]
+    if: >-
+      !cancelled() && github.repository == 'douglastkaiser/tinybos' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.validate.result == 'success' &&
+      (needs.release.result == 'success' ||
+       (needs.release.result == 'skipped' && contains(fromJSON('["verify-backend","verify-site"]'), inputs.operation)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for the published site check
+        if: inputs.operation == 'verify-site'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Check public production
+        env:
+          OPERATION: ${{ inputs.operation }}
+          ROLLBACK_STATE: ${{ inputs.rollback_state }}
+        run: |
+          case "$OPERATION" in
+            deploy) pnpm exec tsx tools/qa/production-weather.ts enabled 1920 ;;
+            disable) pnpm exec tsx tools/qa/production-weather.ts disabled 120 ;;
+            rollback) pnpm exec tsx tools/qa/production-weather.ts "$ROLLBACK_STATE" 1920 ;;
+            verify-backend) pnpm exec tsx tools/qa/production-weather.ts enabled 120 ;;
+            verify-site) pnpm exec tsx tools/qa/production-weather.ts site ;;
+          esac

@@ -128,6 +128,7 @@ async function weather(request: Request, env: Env, ctx: Execution) {
     if (!cached && ttl > 0) ctx.waitUntil(cache.put(key, report(observation, 'GET', 200, ttl)).catch(() => {}));
     const response = report(observation, request.method);
     response.headers.set('cache-control', 'no-cache');
+    response.headers.set('x-tinybos-weather-cache', cached ? 'HIT' : 'MISS');
     return response;
   } catch {
     return report(null, request.method, 503);
