@@ -10,9 +10,11 @@ export function useMetar(enabled: boolean, visible: boolean, now: number) {
   useEffect(() => {
     if (!enabled || !visible) return;
     const controller = new AbortController();
+    let missed = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
-      let delay = RECOVERY_MS;
+      let delay = missed ? INTERVAL_MS : RECOVERY_MS;
+      missed = true;
       try {
         const response = await fetch('/api/v1/weather', { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
         if (!response.ok) return;
@@ -21,6 +23,7 @@ export function useMetar(enabled: boolean, visible: boolean, now: number) {
           && data.observation.observedAtMs <= Date.now() + 120_000
           && Date.now() - data.observation.observedAtMs < WEATHER_EXPIRES_MS) {
           delay = INTERVAL_MS;
+          missed = false;
           const next = data.observation;
           setObservation(previous => !previous || previous.observedAtMs <= next.observedAtMs ? next : previous);
         }
