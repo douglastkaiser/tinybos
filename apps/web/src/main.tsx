@@ -6,6 +6,9 @@ import type { AirportMesh } from './geo/meshFormat';
 import { demoProvider } from './providers/demo';
 import { Lighting } from './render/Lighting';
 import { Harbor } from './render/Harbor';
+import { Transit } from './render/Transit';
+import { useTransit } from './transit/client';
+import { TRANSIT_FRESH_MS } from '../../../packages/contracts/transit';
 import { Ferry } from './render/Ferry';
 import { MapCamera } from './render/Camera';
 import { AircraftFleet, ObservedFleet } from './render/Aircraft';
@@ -16,7 +19,7 @@ import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
 import { useAircraftFeed, type TrafficMode } from './traffic/client';
 import { staleAfterMs } from './traffic/engine';
-import { environmentAt, environmentPreset } from './world/environment';
+import { bostonTime, environmentAt, environmentPreset } from './world/environment';
 import { useMetar } from './world/weather-client';
 import { WeatherReadout } from './ui/WeatherReadout';
 import { RadioDock } from './radio/RadioDock';
@@ -28,6 +31,8 @@ const trafficMode: TrafficMode = configuredMode === 'fixture' || configuredMode 
 const buildCommit = import.meta.env.VITE_BUILD_COMMIT;
 const weatherEnabled = import.meta.env.VITE_WEATHER_ENABLED === '1';
 const query = new URLSearchParams(location.search);
+const configuredTransit = import.meta.env.VITE_TRANSIT_MODE;
+const transitSource = configuredTransit === 'mbta' || configuredTransit === 'fixture' ? configuredTransit : null;
 const preset = environmentPreset(query.get('environment'));
 const radio = import.meta.env.VITE_RADIO_TEST === '1' && query.get('radio') === 'test' ? syntheticRadio : undefined;
 
@@ -66,6 +71,10 @@ function App() {
   const [sequence, setSequence] = useState<CameraCommand>({action:'home',serial:0});
   const [reduced, setReduced] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [onScreen, setOnScreen] = useState(!document.hidden);
+  const [showTransit, setShowTransit] = useState(query.get('transit') === '1');
+  const transit = useTransit(transitSource, showTransit, onScreen);
+  const oldestTransit = Math.min(...transit.vehicles.map(vehicle => vehicle.observedAtMs));
+  const latestTransit = Math.max(...transit.vehicles.map(vehicle => vehicle.observedAtMs));
   const [contextLost, setContextLost] = useState(false);
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -211,6 +220,7 @@ function App() {
           fallback={<Fallback />}>
           <Lighting environment={environment} low={low} />
           <Harbor model={mesh} low={low} environment={environment} reduced={reduced} />
+          {transit.vehicles.length > 0 && <Transit origin={airport.origin} vehicles={transit.vehicles} now={transit.now} />}
           <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
@@ -293,6 +303,16 @@ function App() {
       <strong>About this model</strong>
       <p>Build <code title={buildCommit}>{buildCommit.slice(0, 12)}</code></p>
       <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. The harbor ferry is decorative. For exploration only.</p>
+      {transitSource && <label><input type="checkbox" checked={showTransit}
+        onChange={event => setShowTransit(event.target.checked)} /> {transitSource === 'fixture' ? 'Demo transportation' : 'MBTA SL1 vehicles'}</label>}
+      {showTransit && transitSource && <p>{!transit.available ? 'Transportation unavailable'
+        : !transit.vehicles.length ? 'No recent fixes in the terminal area'
+          : <>{transitSource === 'fixture' ? 'Synthetic transportation' : 'Reported positions'}
+            {transit.now - oldestTransit >= TRANSIT_FRESH_MS && ' · Includes stale fixes'}
+            {' · Latest position '}
+            <time dateTime={new Date(latestTransit).toISOString()}>{bostonTime.format(latestTransit)}</time></>}
+      </p>}
+      {showTransit && transitSource === 'mbta' && <a href="https://www.mass.gov/lists/mbta-and-transit-data-for-developers">Transit data provided by MassDOT (MBTA)</a>}
       <p>Drag to pan, scroll or pinch to zoom, and use Orbit to turn the model.</p>
       <a href="https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/2026-11-26">FAA NASR runway data</a>
       <a href="https://www.openstreetmap.org/copyright">OpenStreetMap data and license</a>
@@ -305,6 +325,8 @@ function App() {
       }}><Icon name="info" /></button>
       <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
       {aircraftCredit && <a href={aircraftCredit.url}>{aircraftCredit.label}</a>}
+      {showTransit && transitSource === 'mbta' && <a href="https://www.mass.gov/lists/mbta-and-transit-data-for-developers">Transit data by MassDOT</a>}
+      {showTransit && transitSource === 'fixture' && <span>Demo transit</span>}
     </footer>
   </main>;
 }
