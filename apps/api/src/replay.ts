@@ -1,3 +1,4 @@
+import { demoTypeCodes } from '../../../packages/contracts/aircraft-types';
 import { ProviderError } from './provider';
 
 export const REPLAY_TRACKS = 120;
@@ -15,6 +16,8 @@ export function replayFrame(index: number, now: number, size = REPLAY_TRACKS) {
     return {
       hex: (0xf00000 + i).toString(16),
       flight: 'REPLAY' + String(i + 1).padStart(3, '0'),
+      // Leave some records unidentified to exercise the neutral silhouette.
+      ...(i % 19 === 18 ? {} : { t: demoTypeCodes[i % demoTypeCodes.length], r: 'SIM-' + (i + 1) }),
       lat: 42.332 + Math.floor(i / 12) * .006 + offset + index % 120 * .00006,
       lon: -71.062 + (i % 12) * .008 + (airborne ? index % 120 * .002 : index % 120 * .00035),
       alt_baro: airborne ? 450 + (i % 9) * 240 : 'ground',

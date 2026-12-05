@@ -292,40 +292,6 @@ footer a {
   margin-top:7px;
 }
 
-.aircraft-detail {
-  display:flex;
-  align-items:center;
-  gap:9px;
-  padding:7px 8px 7px 13px;
-}
-
-.aircraft-detail small {
-  display:block;
-  font-size:8px;
-  letter-spacing:.1em;
-  color:#d6dfdc;
-  margin:3px 0;
-}
-
-.aircraft-detail button {
-  min-height:44px;
-  background:transparent;
-  color:inherit;
-  border:0;
-  padding:0 8px;
-}
-
-.aircraft-detail button:hover {
-  background:#fff2;
-  border-radius:8px;
-}
-
-.aircraft-detail button:last-child {
-  display:grid;
-  place-items:center;
-  width:44px;
-}
-
 .place-labels span {
   position:absolute;
   left:0;
@@ -579,19 +545,6 @@ footer a+a { margin-left:8px; }
   .precipitation[data-kind="snow"]::before,.precipitation[data-kind="ice"]::before { opacity:.2; }
 }
 
-.aircraft-detail small {
-  font-size:10px;
-  line-height:1.4;
-  letter-spacing:.025em;
-}
-
-.aircraft-detail button:first-of-type {
-  border:1px solid var(--border);
-  border-radius:7px;
-  color:var(--gold);
-  font-size:12px;
-}
-
 .place-labels .track-label {
   color:#f9dfac;
   border-color:#f4d79f80;
@@ -620,11 +573,194 @@ footer a+a { margin-left:8px; }
   border:0;
 }
 
-@media(max-width:370px) {
-  .aircraft-detail {
-    gap:3px;
-    padding-left:9px;
-  }
+.experience[data-visible=false] .precipitation::before { animation-play-state:paused; }
+
+.aircraft-picker {
+  display:flex;
+  align-items:center;
+  gap:4px;
+  position:relative;
 }
 
-.experience[data-visible=false] .precipitation::before { animation-play-state:paused; }
+.aircraft-search-toggle {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:9px;
+  color:inherit;
+}
+
+.aircraft-search-toggle[aria-expanded=true] { color:var(--gold); }
+
+.aircraft-search {
+  position:absolute;
+  z-index:3;
+  right:0;
+  top:calc(100% + 7px);
+  width:min(292px, calc(100vw - 32px));
+  padding:7px;
+  border:1px solid var(--border);
+  border-radius:10px;
+  background:#203640;
+  box-shadow:0 12px 30px #1026307c;
+}
+
+.aircraft-search input {
+  box-sizing:border-box;
+  width:100%;
+  min-height:44px;
+  background:#162a33;
+  color:#f5f0e3;
+  border:1px solid var(--border);
+  border-radius:6px;
+  padding:0 9px;
+  font:inherit;
+  font-size:13px;
+}
+
+.aircraft-search ul {
+  padding:0;
+  margin:4px 0 0;
+  list-style:none;
+  max-height:min(320px, 44vh);
+  overflow:auto;
+}
+
+.aircraft-search li button {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+  width:100%;
+  min-height:44px;
+  padding:5px 8px;
+  border:0;
+  border-radius:6px;
+  color:inherit;
+  background:transparent;
+  text-align:left;
+}
+
+.aircraft-search li button:hover,.aircraft-search li button:focus-visible { background:#ffffff12; }
+.aircraft-search li span,.aircraft-search p { color:#d3dfdf; font-size:11px; }
+.aircraft-search p { margin:8px; }
+
+.aircraft-detail {
+  width:min(304px, calc(100vw - 83px));
+  max-height:calc(100dvh - 220px);
+  overflow:auto;
+  box-sizing:border-box;
+  padding:12px;
+  background:#203640f5;
+  font-size:12px;
+  z-index:3;
+}
+
+.aircraft-heading {
+  display:flex;
+  gap:8px;
+  align-items:flex-start;
+  justify-content:space-between;
+}
+
+.aircraft-heading h2 {
+  font-size:20px;
+  line-height:1.15;
+  letter-spacing:-.035em;
+  margin:4px 0 1px;
+}
+
+.aircraft-heading p,.aircraft-identifiers { margin:3px 0 8px; color:#dde7e4; }
+
+.aircraft-provenance,.aircraft-fix {
+  font-size:10px;
+  color:#c3d4d7;
+}
+
+.aircraft-provenance { color:var(--gold); }
+
+.aircraft-thumbnail {
+  position:relative;
+  background:radial-gradient(ellipse at 49% 55%, #456271, #2d4856 63%, #243d49);
+  border:1px solid #a5c1c52e;
+  border-radius:9px;
+  margin:2px 0 8px;
+}
+
+.aircraft-preview { height:102px; }
+
+.aircraft-rotate {
+  position:absolute;
+  left:8px;
+  bottom:0;
+  height:32px;
+  display:flex;
+  align-items:center;
+  opacity:.9;
+}
+
+.aircraft-rotate svg { width:16px; }
+.aircraft-rotate input { width:58px; accent-color:var(--gold); }
+.aircraft-identifiers { overflow-wrap:anywhere; }
+
+.aircraft-route {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:6px 0;
+  font-variant-numeric:tabular-nums;
+}
+
+.aircraft-route span { color:var(--gold); }
+
+.aircraft-readings {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:4px;
+  margin:8px 0 6px;
+  padding-top:7px;
+  border-top:1px solid var(--border);
+}
+
+.aircraft-readings dt { color:#c3d4d7; font-size:10px; }
+.aircraft-readings dd { margin:2px 0 0; font-weight:650; font-variant-numeric:tabular-nums; }
+
+.aircraft-actions { display:flex; gap:7px; margin-top:8px; }
+.aircraft-actions button,.aircraft-close {
+  display:inline-flex;
+  gap:5px;
+  align-items:center;
+  justify-content:center;
+  min-height:44px;
+  color:inherit;
+  background:transparent;
+  border:1px solid var(--border);
+  border-radius:7px;
+  padding:0 9px;
+  font:inherit;
+}
+
+.aircraft-close { flex:0 0 44px; border-color:transparent; padding:0; }
+.aircraft-actions button:first-child { flex:1; color:var(--gold); }
+.aircraft-actions button:hover,.aircraft-close:hover { background:#ffffff14; }
+.aircraft-actions svg { width:15px; }
+
+@media(max-width:600px) {
+  .wordmark { font-size:clamp(36px, 9vw, 44px); }
+  .aircraft-detail { padding:7px 9px; }
+  .aircraft-heading h2 { font-size:18px; }
+  .aircraft-preview { height:72px; }
+  .aircraft-heading p,.aircraft-identifiers { margin-bottom:5px; }
+  .aircraft-route { margin:4px 0; }
+  .aircraft-readings { margin-top:6px; }
+  .aircraft-actions { margin-top:5px; }
+  .aircraft-rotate { height:29px; }
+}
+
+@media(max-width:370px) {
+  .toolbar { flex-direction:column-reverse; align-items:flex-end; gap:4px; }
+  .toolbar .demo { height:30px; }
+}

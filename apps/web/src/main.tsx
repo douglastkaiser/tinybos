@@ -3,7 +3,7 @@ import { Component, useCallback, useEffect, useMemo, useRef, useState, type Reac
 import { createRoot } from 'react-dom/client';
 import { loadAirportMesh, logan } from './geo/previewData';
 import type { AirportMesh } from './geo/meshFormat';
-import { demoProvider } from './providers/demo';
+import { demoProvider, type DemoSample } from './providers/demo';
 import { Lighting } from './render/Lighting';
 import { Harbor } from './render/Harbor';
 import { Transit } from './render/Transit';
@@ -14,11 +14,12 @@ import { MapCamera } from './render/Camera';
 import { AircraftFleet, ObservedFleet } from './render/Aircraft';
 import { RenderFrame } from './render/RenderFrame';
 import { PlaceLabels } from './render/Labels';
-import { planeModels } from './render/planeModel';
+import { AircraftChooser } from './ui/AircraftChooser';
+import { AircraftInspection } from './ui/AircraftInspection';
+import type { AircraftEntry } from './traffic/identity';
 import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
 import { useAircraftFeed, type TrafficMode } from './traffic/client';
-import { staleAfterMs } from './traffic/engine';
 import { bostonTime, environmentAt, environmentPreset } from './world/environment';
 import { useMetar } from './world/weather-client';
 import { WeatherReadout } from './ui/WeatherReadout';
@@ -63,6 +64,8 @@ function App() {
   const demo = useMemo(() => demoProvider(airport), [airport]);
   const [selected, select] = useState('');
   const [following, follow] = useState('');
+  const [demoSample, setDemoSample] = useState<{ id: string; sample: DemoSample }>();
+  const onSample = useCallback((id: string, sample: DemoSample) => setDemoSample({ id, sample }), []);
   const [ambient, setAmbient] = useState(query.get('ambient') === '1');
   const [drift, setDrift] = useState(query.get('camera') === 'drift');
   const [orbit, setOrbit] = useState(false);
@@ -99,13 +102,17 @@ function App() {
   const ids = demoMode ? demo.ids : feed.ids;
   const aircraftCredit = trafficMode === 'live' && aircraftCredits.find(source => ids.some(id => id.startsWith(source.prefix)));
   const selectedId = ids.includes(selected) ? selected : '';
-  const demoModel = demoMode && selectedId ? planeModels[ids.indexOf(selectedId) % planeModels.length] : null;
+  const entries = useMemo<AircraftEntry[]>(() => ids.map(id => {
+    const track = demoMode ? undefined : feed.engine.measured(id, feed.now);
+    return { id, callsign: demoMode ? id : track?.callsign ?? null,
+      identity: demoMode ? demo.profile(id)?.identity : track?.identity };
+  }), [demo, demoMode, feed.engine, feed.now, ids]);
+  const observedTracks = useMemo(() => entries.map(({ id, identity }) => ({ id, typeCode: identity?.typeCode })), [entries]);
+  const aircraft = entries.find(entry => entry.id === selectedId);
   const observation = feed.engine.measured(selectedId, feed.now);
-  const detail = demoMode ? demo.sample(selectedId, 21)?.callsign : observation?.callsign ?? observation?.id;
+  const detail = aircraft?.callsign ?? aircraft?.identity?.registration ?? (aircraft ? 'Unidentified aircraft' : undefined);
   const status = demoMode || (trafficMode === 'fixture' && feed.health === 'ready') ? 'Demo'
     : feed.health === 'ready' ? 'Live' : feed.health === 'delayed' ? 'Delayed' : 'Unavailable';
-  const positionAge = observation && Math.max(0, feed.now - observation.positionAtMs);
-  const stale = observation && positionAge !== undefined && positionAge >= staleAfterMs(observation);
 
   useEffect(() => {
     if (selected && !selectedId) {
@@ -224,8 +231,8 @@ function App() {
           <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
           <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
-          {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} />
-            : <ObservedFleet provider={feed.engine} ids={ids} select={choose} selected={selectedId} />}
+          {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} onSample={onSample} />
+            : <ObservedFleet provider={feed.engine} tracks={observedTracks} select={choose} selected={selectedId} />}
           <PlaceLabels airport={airport} elements={elements} provider={demoMode ? demo : feed.engine}
             selected={selectedId} reduced={reduced} trackElement={aircraftLabel} />
           <RenderFrame limit={ambient} continuous={!reduced} />
@@ -249,13 +256,7 @@ function App() {
         {status === 'Demo' || status === 'Live' ? status + ' traffic'
           : trafficMode === 'fixture' ? 'Demo ' + status.toLowerCase() : 'Traffic ' + status.toLowerCase()}
       </span>
-      <label className="chooser">
-        <Icon name="plane" /><span className="sr">{trafficMode === 'live' ? 'Choose aircraft' : 'Choose demo aircraft'}</span>
-        <select value={selectedId} onChange={event => choose(event.target.value)}>
-          <option value="">Aircraft</option>
-          {ids.map(id => <option key={id} value={id}>{feed.engine.measured(id, feed.now)?.callsign ?? id}</option>)}
-        </select>
-      </label>
+      {!ambient && <AircraftChooser entries={entries} selected={selectedId} choose={choose} live={trafficMode === 'live'} />}
     </div>
     <nav className="controls" aria-label="Map controls">
       <button title="North up" aria-label="North up" className="compass" onClick={() => move('north')}>
@@ -280,25 +281,13 @@ function App() {
       if (!radioOpen) choose('');
       setRadioOpen(!radioOpen);
     }} />
-    {detail && <aside className="aircraft-detail" aria-label="Selected aircraft">
-      <div><strong>{detail}</strong>
-        {aircraftCredit && <small><a href={aircraftCredit.url}>{aircraftCredit.label}</a></small>}
-        <small>{demoMode ? 'Simulated aircraft · ' + demoModel?.name : [
-          trafficMode === 'fixture' ? 'Fixture' : observation?.method.toUpperCase(),
-          positionAge !== undefined ? (stale ? 'Stale · ' : '') + Math.floor(positionAge / 1000) + ' s old' : null,
-          observation?.groundState === 'ground' ? 'On ground' : observation?.altitude
-            ? Math.round(observation.altitude.meters / .3048).toLocaleString('en-US') + ' ft ' + observation.altitude.reference
-            : null,
-        ].filter(Boolean).join(' · ')}</small>
-        {observation && <small title={'Received ' + new Date(observation.receivedAtMs).toISOString()}>
-          Fix <time dateTime={new Date(observation.positionAtMs).toISOString()}>
-            {new Date(observation.positionAtMs).toISOString().slice(11, 19)} UTC
-          </time>
-        </small>}
-      </div>
-      <button onClick={() => { setDrift(false); follow(following ? '' : selected); }}>{following ? 'Stop following' : 'Follow'}</button>
-      <button aria-label="Close aircraft" onClick={() => choose('')}><Icon name="close" /></button>
-    </aside>}
+    {aircraft && !ambient && <AircraftInspection key={selectedId} aircraft={aircraft} observation={observation}
+      sample={demoMode ? (demoSample?.id === selectedId ? demoSample.sample : demo.sample(selectedId, 21)) : undefined}
+      now={feed.now} paint={demo.profile(selectedId)?.paint ?? 'neutral'} following={following === selectedId}
+      credit={trafficMode === 'live' ? aircraftCredits.find(source => selectedId.startsWith(source.prefix)) : undefined}
+      synthetic={trafficMode !== 'live'}
+      onFollow={() => { setDrift(false); follow(following ? '' : selectedId); }}
+      onOverview={() => move('home')} onClose={() => choose('')} />}
     {credits && <aside className="credits">
       <strong>About this model</strong>
       <p>Build <code title={buildCommit}>{buildCommit.slice(0, 12)}</code></p>
