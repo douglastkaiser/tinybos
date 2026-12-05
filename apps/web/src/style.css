@@ -84,13 +84,6 @@ a {
   position:absolute;
 }
 
-.fallback p {
-  z-index:1;
-  margin-top:60vh;
-  background:var(--glass);
-  padding:10px 16px;
-}
-
 .identity {
   position:absolute;
   top:max(28px,env(safe-area-inset-top));
@@ -389,6 +382,12 @@ footer a {
   border-radius:6px;
   background:var(--glass);
   font-variant-numeric:tabular-nums;
+}
+
+.weather-status {
+  padding:4px 6px;
+  border-radius:4px;
+  background:var(--glass);
 }
 
 .weather-time span { color:var(--gold); }
@@ -763,4 +762,63 @@ footer a+a { margin-left:8px; }
 @media(max-width:370px) {
   .toolbar { flex-direction:column-reverse; align-items:flex-end; gap:4px; }
   .toolbar .demo { height:30px; }
+}
+
+.experience[data-map-ready=false] .map { cursor:default; touch-action:auto; }
+.experience[data-map-ready=false] .place-labels { visibility:hidden; }
+button:disabled { cursor:default; opacity:.45; }
+
+.fallback { background:#254655; }
+.fallback img[hidden] { display:none; }
+.fallback-status {
+  position:absolute;
+  bottom:max(23%, calc(env(safe-area-inset-bottom) + 120px));
+  display:flex;
+  align-items:center;
+  gap:10px;
+  background:var(--glass);
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:0 5px 0 11px;
+  min-height:44px;
+  font-size:12px;
+}
+.fallback-status button {
+  min-height:44px;
+  background:none;
+  color:var(--gold);
+  border:0;
+  padding:0 9px;
+}
+
+.diagnostics {
+  position:absolute;
+  z-index:3;
+  top:max(105px, calc(env(safe-area-inset-top) + 88px));
+  right:max(16px, env(safe-area-inset-right));
+  width:min(340px, calc(100vw - 32px));
+  max-height:min(45dvh, 26rem);
+  overflow:auto;
+  padding:0 12px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  background:var(--glass);
+  font-size:12px;
+}
+.diagnostics summary { cursor:pointer; padding:12px 0; }
+.diagnostics dl { margin:0 0 12px; }
+.diagnostics dl div {
+  display:grid;
+  grid-template-columns:1fr 1.45fr;
+  gap:8px;
+  padding:4px 0;
+  border-top:1px solid var(--border);
+}
+.diagnostics dt { color:var(--muted); }
+.diagnostics dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+@media (max-height:500px) {
+  .credits,.aircraft-detail { max-height:52dvh; overflow:auto; }
+}
+@media (max-width:600px) {
+  .diagnostics { top:max(140px, calc(env(safe-area-inset-top) + 122px)); }
 }

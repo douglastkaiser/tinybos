@@ -49,9 +49,9 @@ function Thumbnail({ typeCode, paint, onGround }: { typeCode?: string; paint: Ai
   </div>;
 }
 
-export function AircraftInspection({ aircraft, observation, sample, now, paint, following, credit, synthetic, onFollow, onOverview, onClose }: {
+export function AircraftInspection({ aircraft, observation, sample, now, paint, following, credit, synthetic, mapReady, onFollow, onOverview, onClose }: {
   aircraft: AircraftEntry; observation?: AircraftObservation; sample?: DemoSample; now: number; paint: AircraftPaint;
-  following: boolean; credit?: { label: string; url: string }; synthetic: boolean;
+  following: boolean; credit?: { label: string; url: string }; synthetic: boolean; mapReady: boolean;
   onFollow: () => void; onOverview: () => void; onClose: () => void;
 }) {
   const { identity } = aircraft;
@@ -75,7 +75,7 @@ export function AircraftInspection({ aircraft, observation, sample, now, paint, 
       </div>
       <button type="button" className="aircraft-close" aria-label="Close aircraft" onClick={onClose}><Icon name="close" /></button>
     </div>
-    <Thumbnail typeCode={identity?.typeCode} paint={paint} onGround={ground === 'ground'} />
+    {mapReady && <Thumbnail typeCode={identity?.typeCode} paint={paint} onGround={ground === 'ground'} />}
     {(identity?.operator || identity?.registration || flightNumber) && <p className="aircraft-identifiers">
       {[identity?.operator, identity?.registration, flightNumber].filter(Boolean).join(' · ')}
     </p>}
@@ -100,8 +100,8 @@ export function AircraftInspection({ aircraft, observation, sample, now, paint, 
       {observation.altitude ? ' · ' + (observation.altitude.reference === 'barometric' ? 'Barometric' : 'Geometric') : ''}
     </small>}
     <div className="aircraft-actions">
-      <button type="button" onClick={onFollow}>{following ? 'Stop following' : 'Follow'}</button>
-      <button type="button" onClick={onOverview}><Icon name="home" />Overview</button>
+      <button type="button" disabled={!mapReady} onClick={onFollow}>{following ? 'Stop following' : 'Follow'}</button>
+      <button type="button" disabled={!mapReady} onClick={onOverview}><Icon name="home" />Overview</button>
     </div>
   </aside>;
 }
