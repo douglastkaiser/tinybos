@@ -4,6 +4,7 @@ import { AdditiveBlending, Color, type MeshLambertMaterial } from 'three';
 import type { Environment } from '../world/environment';
 import type { AirportMesh } from '../geo/meshFormat';
 
+const detailedWater = { WATER_DETAIL: 1 };
 const waterVertex = `
 varying vec2 p;
 void main() {
@@ -25,11 +26,14 @@ void main() {
   float across = dot(p, crosswind);
   float tide = sin(p.x*.0015 + p.y*.0007) * .026 + sin(p.y*.0022 - p.x*.00065) * .015;
   float swell = sin(along*.029 + sin(across*.009)*1.5 - elapsed*.27);
+  float waves = swell * (.007 + wind * .004);
+  #ifdef WATER_DETAIL
   float fine = sin(along*.13 + across*.011 + sin(across*.035) - elapsed*.64);
   float textureFade = 1. - smoothstep(1.2, 5., fwidth(along*.13 + across*.011));
   float crests = smoothstep(.83, 1., swell * .74 + fine * .26)
     * smoothstep(.05, .78, sin(across*.041 + along*.008) * .5 + .5);
-  float waves = swell*(.007 + wind*.004) + (crests*.020 + fine*.003)*textureFade;
+  waves += (crests*.020 + fine*.003)*textureFade;
+  #endif
   float haze = smoothstep(1600.,7800.,length(p))*(.38 + hazeAmount*.43);
   vec3 water = mix(vec3(.068,.121,.185),vec3(.194,.385,.431),daylight)
     + (tide+waves)*(.45 + daylight*.55);
@@ -86,7 +90,8 @@ export function Harbor({ model, low, environment, reduced }: {
   return <>
     <mesh rotation-x={-Math.PI/2} position-y={-5.5}>
       <planeGeometry args={[95000, 95000]} />
-      <shaderMaterial vertexShader={waterVertex} fragmentShader={waterFragment} uniforms={uniforms} />
+      <shaderMaterial vertexShader={waterVertex} fragmentShader={waterFragment} uniforms={uniforms}
+        defines={low ? undefined : detailedWater} />
     </mesh>
     {model.geometry.map(({name, geometry}) => {
       if (name === 'apronGlow') return lamps > .02 && <mesh key={name} geometry={geometry}>

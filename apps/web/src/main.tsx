@@ -10,7 +10,7 @@ import { Ferry } from './render/Ferry';
 import { MapCamera } from './render/Camera';
 import { AircraftFleet, ObservedFleet } from './render/Aircraft';
 import { RenderFrame } from './render/RenderFrame';
-import { PlaceLabels, SelectedLabel } from './render/Labels';
+import { PlaceLabels } from './render/Labels';
 import { planeModels } from './render/planeModel';
 import { Icon } from './ui/Icon';
 import type { CameraAction, CameraCommand } from './world/camera';
@@ -204,8 +204,8 @@ function App() {
             following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
           {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} />
             : <ObservedFleet provider={feed.engine} ids={ids} select={choose} selected={selectedId} />}
-          <PlaceLabels airport={airport} elements={elements} />
-          <SelectedLabel provider={demoMode ? demo : feed.engine} id={selectedId} reduced={reduced} element={aircraftLabel} />
+          <PlaceLabels airport={airport} elements={elements} provider={demoMode ? demo : feed.engine}
+            selected={selectedId} reduced={reduced} trackElement={aircraftLabel} />
           <RenderFrame />
         </Canvas>
       </MapBoundary>}

@@ -50,7 +50,7 @@ export function AircraftFleet({ provider, select, selected, reduced, lamps }: {
   selected: string; reduced: boolean; lamps: number;
 }) {
   const vehicles = useRef<(T.Group | null)[]>([]);
-  const landingGear = useRef<(T.Mesh | null)[]>([]);
+  const airframes = useRef<(T.Mesh | null)[]>([]);
   const shadows = useRef<(T.Mesh | null)[]>([]);
   const { camera, size, gl } = useThree();
   const nav = useMemo(() => {
@@ -76,10 +76,11 @@ export function AircraftFleet({ provider, select, selected, reduced, lamps }: {
       group.position.set(...item.position);
       group.rotation.y = item.headingRad;
       group.scale.setScalar(scale);
-      const gear = landingGear.current[i];
-      if (gear) gear.visible = item.altitudeM < 32;
+      const airframe = airframes.current[i];
+      const model = planeModels[i % schemeCount];
+      if (airframe) airframe.geometry = item.altitudeM < 32 ? model.withGear : model.geometry;
       group.updateMatrix();
-      planeModels[i % schemeCount].lights.forEach((point, j) => {
+      model.lights.forEach((point, j) => {
         scratch.set(...point).applyMatrix4(group.matrix);
         coordinates.setXYZ(i * 3 + j, scratch.x, scratch.y, scratch.z);
       });
@@ -108,11 +109,8 @@ export function AircraftFleet({ provider, select, selected, reduced, lamps }: {
           event.stopPropagation();
           select(id);
         }}>
-          <mesh geometry={model.geometry}>
+          <mesh ref={mesh => { airframes.current[i] = mesh; }} geometry={model.geometry}>
             <meshLambertMaterial vertexColors emissive="#92b8c7" emissiveIntensity={.15 * lamps} />
-          </mesh>
-          <mesh ref={mesh => { landingGear.current[i] = mesh; }} geometry={model.gear}>
-            <meshLambertMaterial color="#37434a" />
           </mesh>
           {id === selected && <mesh rotation-x={-Math.PI/2} position-y={.3}>
             <ringGeometry args={[selectionRadius, selectionRadius + .9, 36]} />

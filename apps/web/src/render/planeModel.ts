@@ -130,6 +130,7 @@ function buildPlane(spec: (typeof families)[number]) {
 
   const geometry = mergeGeometries(parts);
   parts.forEach(part => part.dispose());
+  parts.length = 0;
 
   const wheels = [
     new T.CylinderGeometry(radius * .27, radius * .27, radius * .32, 6)
@@ -141,9 +142,10 @@ function buildPlane(spec: (typeof families)[number]) {
       new T.BoxGeometry(.29, center - .5, .31).translate(sign * radius * 1.4, center * .5, -length * .09),
     ]),
   ];
-  const gear = mergeGeometries(wheels);
-  wheels.forEach(wheel => wheel.dispose());
-  return { gear, name: spec.name, geometry, span, length, lights: [
+  wheels.forEach(wheel => add(wheel, '#37434a'));
+  const withGear = mergeGeometries([geometry, ...parts]);
+  parts.forEach(part => part.dispose());
+  return { withGear, name: spec.name, geometry, span, length, lights: [
     [half + .3, center + 1.5 + winglet, -sweep - .7],
     [-half - .3, center + 1.5 + winglet, -sweep - .7],
     [0, bodyHeight + radius * .48, -nose],
