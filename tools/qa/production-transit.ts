@@ -23,8 +23,8 @@ function verifyResponse(data: unknown) {
   return snapshot;
 }
 
-async function getTransit(query = '') {
-  const response = await request(path + query);
+async function getTransit() {
+  const response = await request(path);
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type') ?? '', /^application\/json\b/);
   assert.equal(response.headers.get('cache-control'), 'no-store');
@@ -50,9 +50,11 @@ async function verifyBackend(enabled: boolean) {
   const write = await request(path, 'POST');
   assert.equal(write.status, 405);
   assert.equal(write.headers.get('allow'), 'GET, HEAD');
-  const operator = await request('/operator/transit');
-  assert.ok(operator.status === 404 || (operator.ok && operator.headers.get('content-type')?.startsWith('text/html')));
-  await operator.body?.cancel();
+  for (const outside of ['/operator/transit', path + '/', path + '?verification=route-scope']) {
+    const response = await request(outside, 'HEAD');
+    assert.ok(response.status === 404 || (response.ok && response.headers.get('content-type')?.startsWith('text/html')),
+      outside + ' should remain outside the exact transit route');
+  }
 
   if (!enabled) {
     assert.deepEqual(await getTransit(), { snapshot: null, cache: null });
@@ -64,7 +66,7 @@ async function verifyBackend(enabled: boolean) {
   do {
     const first = await getTransit();
     if (first.snapshot) {
-      const second = await getTransit('?verification=normalized');
+      const second = await getTransit();
       if (second.cache === 'HIT') {
         assert.deepEqual(second.snapshot, first.snapshot);
         console.log('Current route 741 snapshot and regional cache verified. Terminal-area fixes:', first.snapshot.vehicles.length);

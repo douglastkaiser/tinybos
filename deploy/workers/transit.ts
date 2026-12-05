@@ -136,7 +136,9 @@ function cacheLifetime(snapshot: TransitSnapshot, now: number, expires: number) 
 }
 
 async function production(request: Request, url: URL, env: Env, ctx: Execution) {
-  if (url.protocol !== 'https:' || url.host !== PRODUCTION_HOST || url.pathname !== PUBLIC_PATH) return new Response(null, { status: 404, headers });
+  if (url.protocol !== 'https:' || url.host !== PRODUCTION_HOST || url.pathname !== PUBLIC_PATH || url.search) {
+    return new Response(null, { status: 404, headers });
+  }
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new Response(null, { status: 405, headers: { ...headers, allow: 'GET, HEAD' } });
   }
@@ -147,7 +149,7 @@ async function production(request: Request, url: URL, env: Env, ctx: Execution) 
     return response;
   }
 
-  // Only successful snapshots are cached. All caller queries share one regional key.
+  // Only successful snapshots are cached, using one regional key per approval.
   const cache = (caches as CacheStorage & { default: Cache }).default;
   const key = new URL(PUBLIC_PATH, 'https://' + PRODUCTION_HOST);
   key.searchParams.set('cache', 'sl1-v1');

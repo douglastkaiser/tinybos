@@ -128,7 +128,8 @@ test('production serves exact normalized read-only SL1, with demand-free HEAD an
   assert.equal(await head.text(), '');
   assert.equal(head.headers.get('x-tinybos-transit'), 'enabled');
   assert.equal((await runtime.dispatchFetch(production, { method: 'POST' })).status, 405);
-  for (const target of [production + '/', production.replace('tinybos.com', 'tinybos.test'), 'https://tinybos.com/operator/transit']) {
+  for (const target of [production + '/', production + '?caller=one', production.replace('tinybos.com', 'tinybos.test'),
+    'https://tinybos.com/operator/transit']) {
     assert.equal((await runtime.dispatchFetch(target)).status, 404);
   }
   assert.equal(calls, 0);
@@ -136,7 +137,7 @@ test('production serves exact normalized read-only SL1, with demand-free HEAD an
   const deadline = Date.now() + 4000;
   let response, snapshot: unknown;
   do {
-    response = await runtime.dispatchFetch(production + '?caller=one', { headers: { authorization: 'caller-only' } });
+    response = await runtime.dispatchFetch(production, { headers: { authorization: 'caller-only' } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     snapshot = (await response.json() as { snapshot: unknown }).snapshot;
@@ -146,9 +147,9 @@ test('production serves exact normalized read-only SL1, with demand-free HEAD an
   assert.equal(snapshot.vehicles[0]?.observedAtMs, seen);
   assert.equal(calls, 1);
 
-  const query = await runtime.dispatchFetch(production + '?caller=two');
-  assert.equal(query.headers.get('x-tinybos-transit-cache'), 'HIT');
-  assert.deepEqual(await query.json(), { snapshot });
+  const cached = await runtime.dispatchFetch(production);
+  assert.equal(cached.headers.get('x-tinybos-transit-cache'), 'HIT');
+  assert.deepEqual(await cached.json(), { snapshot });
   await sleep(Math.max(0, seen + 180_000 - Date.now()) + 100);
   const expired = await runtime.dispatchFetch(production);
   assert.notEqual(expired.headers.get('x-tinybos-transit-cache'), 'HIT');
