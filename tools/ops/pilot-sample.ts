@@ -1,4 +1,4 @@
-import { isSnapshot } from '../../packages/contracts/aircraft';
+import { isSnapshot, record } from '../../packages/contracts/aircraft';
 
 const origin = new URL(process.env.TINYBOS_PILOT_ORIGIN ?? '');
 const token = process.env.AIRCRAFT_PILOT_TOKEN;
@@ -17,7 +17,12 @@ if (first.status !== 404) throw new Error('Public state must be disabled for thi
 await first.body?.cancel();
 const initial = await get('/api/v1/health');
 if (!initial.ok) throw new Error('Pilot health is unavailable');
-console.log(JSON.stringify({ kind: 'initial-health', at: Date.now(), health: await initial.json() }));
+const health: unknown = await initial.json();
+if (!record(health) || health.source !== 'adsb-fi' || health.mode !== 'live') throw new Error('The authorized adsb.fi pilot is not running');
+const privateState = await get('/api/v1/pilot/state');
+if (!privateState.ok) throw new Error('The private pilot snapshot is unavailable');
+await privateState.body?.cancel();
+console.log(JSON.stringify({ kind: 'initial-health', at: Date.now(), health }));
 
 const started = Date.now();
 const startedMono = performance.now();
