@@ -3,7 +3,8 @@ FROM node:24.22.3-bookworm-slim
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tini util-linux \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && install -d -m 755 /app/apps/api/src /app/packages/contracts
 COPY --chmod=644 .node-version package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY --chmod=644 apps/api/package.json apps/api/
 RUN test "$(node -p 'process.versions.node')" = "$(cat .node-version)" \
