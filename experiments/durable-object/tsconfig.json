@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "include": ["worker.ts"],
+  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"] }
+}
