@@ -1,4 +1,4 @@
-import { EXPIRE_MS, isObservation, numberIn, record, type AircraftObservation } from '../../../packages/contracts/aircraft';
+import { EXPIRE_MS, isObservation, numberIn, record, registrationPattern, typeCodePattern, type AircraftIdentity, type AircraftObservation } from '../../../packages/contracts/aircraft';
 
 export interface ProviderResult {
   tracks: AircraftObservation[];
@@ -18,14 +18,14 @@ export class ProviderError extends Error {
 }
 
 /** Documented adsb.lol v2 point response. The envelope's now field is milliseconds. */
-export function normalizeAdsbLol(payload: unknown, receivedAtMs: number, fixture: boolean): ProviderResult {
+export function normalizeAdsbLol(payload: unknown, receivedAtMs: number, fixture: boolean, identityEnabled = fixture): ProviderResult {
   if (!record(payload) || !Array.isArray(payload.ac) || payload.ac.length > 4096
     || !numberIn(payload.now, 1, 8.64e15) || !Number.isSafeInteger(payload.now)) throw new ProviderError();
-  return normalizeReadsbRows(payload.ac, payload.now, receivedAtMs, fixture ? 'fixture' : 'adsb-lol');
+  return normalizeReadsbRows(payload.ac, payload.now, receivedAtMs, fixture ? 'fixture' : 'adsb-lol', identityEnabled);
 }
 
 export function normalizeReadsbRows(rows: unknown[], sourceAtMs: number, receivedAtMs: number,
-  source: NonNullable<AircraftProvider['source']>): ProviderResult {
+  source: NonNullable<AircraftProvider['source']>, identityEnabled = false): ProviderResult {
   const tracks: AircraftObservation[] = [];
   for (const row of rows) {
     if (!record(row) || typeof row.hex !== 'string' || !/^~?[0-9a-f]{6}$/i.test(row.hex)
@@ -33,7 +33,10 @@ export function normalizeReadsbRows(rows: unknown[], sourceAtMs: number, receive
     const positionAgeMs = Math.round(row.seen_pos * 1000);
     const callsign = typeof row.flight === 'string' ? row.flight.trim().toUpperCase() : '';
     const baro = numberIn(row.alt_baro, -3000, 78_000);
+    const identity = identityEnabled ? readIdentity(row, source === 'fixture') : undefined;
     const track = {
+      ...(identity && { identity }),
+      ...(numberIn(row.true_heading, 0, 360) && { trueHeadingDeg: row.true_heading % 360 }),
       id: source + ':' + row.hex.toLowerCase(),
       callsign: /^[A-Z0-9 -]{1,16}$/.test(callsign) ? callsign : null,
       positionAtMs: sourceAtMs - positionAgeMs,
@@ -55,6 +58,15 @@ export function normalizeReadsbRows(rows: unknown[], sourceAtMs: number, receive
   return { tracks, rejected: rows.length - tracks.length, empty: rows.length === 0 };
 }
 
+function readIdentity(row: Record<string, unknown>, fixture: boolean): AircraftIdentity | undefined {
+  const typeCode = typeof row.t === 'string' ? row.t.trim().toUpperCase() : '';
+  const registration = typeof row.r === 'string' ? row.r.trim().toUpperCase() : '';
+  const identity: AircraftIdentity = { source: fixture ? 'synthetic' : 'provider' };
+  if (typeCodePattern.test(typeCode)) identity.typeCode = typeCode;
+  if (registrationPattern.test(registration)) identity.registration = registration;
+  return identity.typeCode || identity.registration ? identity : undefined;
+}
+
 function method(value: unknown) {
   if (typeof value === 'string') {
     if (value.startsWith('adsb_')) return 'ads-b';
@@ -67,13 +79,13 @@ function method(value: unknown) {
 export type AdsbLolTransport = (signal: AbortSignal) => Promise<unknown>;
 
 /** Access policy and credentials belong to the server-side transport. */
-export function adsbLolProvider(transport: AdsbLolTransport, now: () => number, fixture: boolean): AircraftProvider {
+export function adsbLolProvider(transport: AdsbLolTransport, now: () => number, fixture: boolean, identityEnabled = fixture): AircraftProvider {
   return {
     source: fixture ? 'fixture' : 'adsb-lol',
     async read(signal) {
       const payload = await transport(signal);
       signal.throwIfAborted();
-      return normalizeAdsbLol(payload, now(), fixture);
+      return normalizeAdsbLol(payload, now(), fixture, identityEnabled);
     },
   };
 }

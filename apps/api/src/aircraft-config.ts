@@ -45,9 +45,10 @@ export function aircraftRuntime(env: NodeJS.ProcessEnv, now = Date.now) {
     id: source + ':' + pilotId, endsAtMs: expires,
     attempts: integer(env, 'AIRCRAFT_PILOT_ATTEMPTS', 360, 1, 10_000),
   } : undefined;
+  const identityEnabled = env.AIRCRAFT_IDENTITY_ENABLED === '1';
   const provider = source === 'adsb-fi'
-    ? adsbFiProvider(undefined, now)
-    : adsbLolProvider(adsbLolPointTransport(env.ADSB_LOL_API_KEY ?? ''), now, false);
+    ? adsbFiProvider(undefined, now, identityEnabled)
+    : adsbLolProvider(adsbLolPointTransport(env.ADSB_LOL_API_KEY ?? ''), now, false, identityEnabled);
   if (delivery === 'public' && (env.TINYBOS_ORIGIN_TOKEN?.length ?? 0) < 32) {
     throw new Error('Public aircraft delivery requires a strong origin token');
   }

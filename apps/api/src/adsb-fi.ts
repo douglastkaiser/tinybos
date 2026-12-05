@@ -14,24 +14,24 @@ function insideBoston(lat: number, lon: number) {
   return 2 * 3440.07 * Math.asin(Math.sqrt(chord)) <= RADIUS_NM + .5;
 }
 
-export function normalizeAdsbFi(payload: unknown, receivedAtMs: number) {
+export function normalizeAdsbFi(payload: unknown, receivedAtMs: number, identityEnabled = false) {
   // The v3 endpoint uses an ac envelope. now/ctime are epoch milliseconds; ptime is not a fix time.
   if (!record(payload) || payload.msg !== 'No error' || !Array.isArray(payload.ac) || payload.ac.length > 4096
     || payload.total !== payload.ac.length || !numberIn(payload.now, receivedAtMs - EXPIRE_MS, receivedAtMs + FUTURE_SKEW_MS)
     || !Number.isSafeInteger(payload.now)) throw new ProviderError();
-  const parsed = normalizeReadsbRows(payload.ac, payload.now, receivedAtMs, 'adsb-fi');
+  const parsed = normalizeReadsbRows(payload.ac, payload.now, receivedAtMs, 'adsb-fi', identityEnabled);
   const tracks = parsed.tracks.filter(track => insideBoston(track.latDeg, track.lonDeg));
   if (!parsed.empty && !tracks.length) throw new ProviderError();
   return { tracks, rejected: payload.ac.length - tracks.length, empty: parsed.empty };
 }
 
-export function adsbFiProvider(transport = jsonTransport(ADSB_FI_BOSTON), now = Date.now): AircraftProvider {
+export function adsbFiProvider(transport = jsonTransport(ADSB_FI_BOSTON), now = Date.now, identityEnabled = false): AircraftProvider {
   return {
     source: 'adsb-fi',
     async read(signal) {
       const payload = await transport(signal);
       signal.throwIfAborted();
-      return normalizeAdsbFi(payload, now());
+      return normalizeAdsbFi(payload, now(), identityEnabled);
     },
   };
 }
