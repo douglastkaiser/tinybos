@@ -38,7 +38,7 @@ Weather is the first production feature. It serves the existing KBOS endpoint in
 
 Aircraft fixture sockets carry the shared snapshot contract. Each admitted socket has one outstanding frame, a short demand lease and a persisted hibernation attachment. Acknowledging a frame renews the lease and can retrieve a newer full snapshot when an intermediate update was missed. A hidden client sends `pause`, closes and reconnects on return. The object holds one normalized snapshot and quota row and serializes each acquired frame once for broadcast. Entitlement expiry and the internal quota close the stream. A fresh connection receives the latest eligible snapshot. The epoch and sequence survive restart of the same namespace.
 
-The SL1 actor has its own staging entry point and SQLite namespace. Its private read requires a scoped approval, UTC expiry and origin bearer token. Demand ages out after 90 seconds. A 401 or 403 clears the snapshot and persists the denial until the current approval expires. No production route or frontend flag points to it.
+The SL1 actor uses separate production and staging SQLite namespaces. Production delivery is bound to the exact `/api/v1/transit` route and defaults to off. The staging read additionally requires an origin bearer token. Approved demand ages out after 90 seconds. A 401 or 403 clears the actor snapshot and persists the denial until the approval expires.
 
 ## Aircraft ingest and delivery
 
@@ -63,7 +63,7 @@ The backend independently polls the single-station AWC endpoint every five minut
 
 ## Ground transportation
 
-Fastify polls the MBTA V3 SL1 vehicle endpoint once every 30 seconds. Only observations inside Logan's terminal area are published. The protected JSON route caches briefly at the edge, and the browser reads it only while the optional overlay is shown and the tab is visible. A missing fix drops out of the next successful snapshot. A temporary failure retains prior fixes for up to three minutes and the UI marks them stale after 90 seconds. An authorization failure clears the feed and halts polling. The scene uses the airport's ENU projection and holds each model on the provider point between updates. With no verified path between samples, it leaves tunnels and gaps empty. Blue Line is limited to an original fixture.
+After owner approval, one transit Durable Object can poll the MBTA V3 SL1 endpoint every 30 seconds during active demand, subject to a persistent budget. It publishes terminal-area coordinates with their measured timestamps and keeps one current snapshot. The normalized route has a regional cache of at most 15 seconds. The browser reads it only while the optional overlay is shown and the tab is visible. Missing fixes drop out of the next successful snapshot. A temporary failure retains prior fixes for up to three minutes, with stale styling after 90 seconds. The scene projects observations into the airport ENU frame. A 1.5-second blend eases between consecutive fresh fixes at most 60 metres apart inside the terminal-side area. Models otherwise hold at reported positions. Missing coverage stays empty, reduced-motion mode uses measured points directly, and Blue Line is limited to an original fixture.
 
 ## Radio and captions
 

@@ -1,5 +1,5 @@
 import { record } from '../../../packages/contracts/aircraft';
-import { isTransitVehicle, TRANSIT_EXPIRES_MS, TRANSIT_MAX_VEHICLES, TRANSIT_POLL_MS, type TransitSnapshot, type TransitVehicle } from '../../../packages/contracts/transit';
+import { inSl1TerminalArea, isTransitVehicle, TRANSIT_EXPIRES_MS, TRANSIT_MAX_VEHICLES, TRANSIT_POLL_MS, type TransitSnapshot, type TransitVehicle } from '../../../packages/contracts/transit';
 import { jsonTransport, ProviderError } from './provider';
 
 const URL = 'https://api-v3.mbta.com/vehicles?filter%5Broute%5D=741&fields%5Bvehicle%5D=latitude,longitude,bearing,updated_at,route';
@@ -15,9 +15,7 @@ export function normalizeSl1(payload: unknown, now: number): TransitVehicle[] {
     const observedAtMs = typeof updated_at === 'string' && /(?:Z|[+-]\d\d:\d\d)$/.test(updated_at) ? Date.parse(updated_at) : NaN;
     const vehicle = { id: row.id, route: '741', longitude, latitude, bearing: bearing ?? null, observedAtMs };
     if (!isTransitVehicle(vehicle) || observedAtMs > now + TRANSIT_POLL_MS || now - observedAtMs >= TRANSIT_EXPIRES_MS) continue;
-    // Show only the terminal-side loop, east of the tunnel approach.
-    if (vehicle.longitude < -71.0235 || vehicle.longitude > -71.009
-      || vehicle.latitude < 42.356 || vehicle.latitude > 42.375) continue;
+    if (!inSl1TerminalArea(vehicle.longitude, vehicle.latitude)) continue;
     if ((latest.get(vehicle.id)?.observedAtMs ?? 0) < observedAtMs) latest.set(vehicle.id, vehicle);
   }
   return [...latest.values()].slice(0, TRANSIT_MAX_VEHICLES);

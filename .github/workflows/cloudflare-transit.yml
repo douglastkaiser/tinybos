@@ -1,0 +1,208 @@
+name: TinyBOS Cloudflare transit
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cloudflare-transit.yml'
+      - 'deploy/workers/**'
+      - 'tools/qa/production-transit.ts'
+      - 'tests/transit*.test.ts'
+      - 'apps/api/src/transit.ts'
+      - 'apps/api/src/provider.ts'
+      - 'packages/contracts/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Transit operation
+        required: true
+        type: choice
+        default: status
+        options: [status, deploy, disable, rollback, verify-backend, verify-site, verify-site-disabled]
+      approval_ref:
+        description: Owner's recorded license and pilot approval reference for deploy
+        type: string
+      approval_expires:
+        description: Approved UTC expiry for deploy (YYYY-MM-DDTHH:mm:ssZ)
+        type: string
+      rollback_version:
+        description: Known-good disabled transit Worker version UUID
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tinybos-transit-${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && 'production' || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Test and dry-run transit Worker
+    if: github.repository == 'douglastkaiser/tinybos' && (github.event_name == 'pull_request' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx --test tests/transit*.test.ts
+      - name: Dry-run production config with provider off
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: pnpm exec wrangler deploy --dry-run --env="" --config deploy/workers/wrangler.transit.production.jsonc
+
+  release:
+    name: Change production transit Worker
+    needs: validate
+    if: >-
+      github.repository == 'douglastkaiser/tinybos' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      contains(fromJSON('["deploy","disable","rollback"]'), inputs.operation)
+    environment: tinybos-transit-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Deploy or roll back the transit Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_TRANSIT_API_TOKEN }}
+          OPERATION: ${{ inputs.operation }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVAL_EXPIRES: ${{ inputs.approval_expires }}
+          OWNER_REF: ${{ vars.MBTA_OWNER_APPROVAL_REF }}
+          OWNER_EXPIRES: ${{ vars.MBTA_OWNER_APPROVAL_EXPIRES }}
+          ROLLBACK_VERSION: ${{ inputs.rollback_version }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          if [[ -z "$CLOUDFLARE_ACCOUNT_ID" || -z "$CLOUDFLARE_API_TOKEN" ]]; then
+            echo "::error::Set CLOUDFLARE_ACCOUNT_ID and the transit environment secret CLOUDFLARE_TRANSIT_API_TOKEN. See DEPLOYMENT.md."
+            exit 1
+          fi
+          case "$OPERATION" in
+            deploy)
+              if ! [[ "$APPROVAL_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ &&
+                      "$APPROVAL_EXPIRES" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ &&
+                      "$APPROVAL_REF" == "$OWNER_REF" && "$APPROVAL_EXPIRES" == "$OWNER_EXPIRES" ]] ||
+                 [[ "$(date -u -d "$APPROVAL_EXPIRES" +%Y-%m-%dT%H:%M:%SZ)" != "$APPROVAL_EXPIRES" ]]; then
+                echo "::error::Dispatch inputs must match the owner's recorded approval and canonical UTC expiry in the transit environment."
+                exit 1
+              fi
+              seconds_left=$(( $(date -u -d "$APPROVAL_EXPIRES" +%s) - $(date -u +%s) ))
+              if (( seconds_left <= 0 || seconds_left > 604800 )); then
+                echo "::error::The pilot expiry must be in the future and within seven days."
+                exit 1
+              fi
+              ;;
+            rollback)
+              if ! [[ "$ROLLBACK_VERSION" =~ ^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$ ]]; then
+                echo "::error::Select an explicit Cloudflare version UUID for the disabled transit Worker."
+                exit 1
+              fi
+              ;;
+            disable) ;;
+            *) exit 1 ;;
+          esac
+
+          api=https://api.cloudflare.com/client/v4
+          cf_get() {
+            curl --fail --silent --show-error --max-time 20 \
+              --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$1"
+          }
+          zone_id="$(cf_get "zones?name=tinybos.com&account.id=$CLOUDFLARE_ACCOUNT_ID" |
+            jq -er 'select(.success and (.result | length == 1)) | .result[0].id')"
+          check_routes() {
+            cf_get "zones/$zone_id/workers/routes" | jq -e --arg mode "$1" '
+              .success and
+              (all(.result[];
+                if (.pattern == "tinybos.com/api/v1/transit" or .pattern == "https://tinybos.com/api/v1/transit")
+                then .pattern == "tinybos.com/api/v1/transit" and .script == "tinybos-transit"
+                else .script != "tinybos-transit"
+                end)) and
+              ($mode != "after" or any(.result[]; .pattern == "tinybos.com/api/v1/transit" and .script == "tinybos-transit"))
+            ' > /dev/null
+          }
+          if ! check_routes before; then
+            echo "::error::Transit route ownership conflicts with the production configuration or could not be verified."
+            exit 1
+          fi
+
+          config=(--config deploy/workers/wrangler.transit.production.jsonc --env="")
+          case "$OPERATION" in
+            deploy)
+              pnpm exec wrangler deploy "${config[@]}" \
+                --var TRANSIT_PROVIDER:mbta \
+                --var "MBTA_APPROVAL_REF:$APPROVAL_REF" --var "MBTA_APPROVAL_EXPIRES:$APPROVAL_EXPIRES"
+              ;;
+            disable)
+              pnpm exec wrangler deploy "${config[@]}"
+              ;;
+            rollback)
+              pnpm exec wrangler versions view "${config[@]}" "$ROLLBACK_VERSION" --json |
+                jq -e '.resources.bindings |
+                  any(.[]; .name == "TRANSIT_PROVIDER" and .type == "plain_text" and .text == "off") and
+                  any(.[]; .name == "TRANSIT_SURFACE" and .type == "plain_text" and .text == "production")' > /dev/null
+              pnpm exec wrangler rollback "${config[@]}" "$ROLLBACK_VERSION" \
+                --yes --message "TinyBOS transit disabled rollback $GITHUB_RUN_ID"
+              ;;
+          esac
+          check_routes after
+          echo "Cloudflare routes confirm the exact tinybos.com/api/v1/transit binding."
+
+  verify-production:
+    name: Verify production transit
+    needs: [validate, release]
+    if: >-
+      !cancelled() && github.repository == 'douglastkaiser/tinybos' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      needs.validate.result == 'success' &&
+      (needs.release.result == 'success' ||
+       (needs.release.result == 'skipped' && contains(fromJSON('["status","verify-backend","verify-site","verify-site-disabled"]'), inputs.operation)))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile
+      - name: Install Chromium for the published site check
+        if: inputs.operation == 'verify-site' || inputs.operation == 'verify-site-disabled'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Check production
+        env:
+          OPERATION: ${{ inputs.operation }}
+        run: |
+          case "$OPERATION" in
+            status) pnpm exec tsx tools/qa/production-transit.ts status ;;
+            deploy|verify-backend) pnpm exec tsx tools/qa/production-transit.ts enabled ;;
+            disable|rollback) pnpm exec tsx tools/qa/production-transit.ts disabled ;;
+            verify-site|verify-site-disabled)
+              pnpm exec tsx tools/qa/production-weather.ts site
+              pnpm exec tsx tools/qa/production-transit.ts "$OPERATION"
+              ;;
+          esac

@@ -1,8 +1,11 @@
-import { useMemo } from 'react';
-import { BoxGeometry, BufferAttribute, Color } from 'three';
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { BoxGeometry, BufferAttribute, Color, type Mesh } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { localFrame, type LonLat } from '../../../../packages/geo/enu';
-import { TRANSIT_FRESH_MS, type TransitVehicle } from '../../../../packages/contracts/transit';
+import { TRANSIT_EXPIRES_MS, TRANSIT_FRESH_MS, type TransitVehicle } from '../../../../packages/contracts/transit';
+
+import { blendTransitPoint, canBlendSl1, TRANSIT_BLEND_MS } from '../transit/motion';
 
 function vehicleModel(train: boolean) {
   const length = train ? 16 : 10;
@@ -34,16 +37,44 @@ function vehicleModel(train: boolean) {
 const bus = vehicleModel(false);
 const train = vehicleModel(true);
 
-export function Transit({ origin, vehicles, now }: { origin: LonLat; vehicles: TransitVehicle[]; now: number }) {
+function Vehicle({ vehicle, previous, project, now, animateFromMs, reduced }: {
+  vehicle: TransitVehicle; previous?: TransitVehicle; project: ReturnType<typeof localFrame>;
+  now: number; animateFromMs: number; reduced: boolean;
+}) {
+  const mesh = useRef<Mesh>(null);
+  const motion = useMemo(() => {
+    const [east, , south] = project([vehicle.longitude, vehicle.latitude]);
+    const target = { east, south };
+    if (!previous || reduced) return { target };
+    const [beforeEast, , beforeSouth] = project([previous.longitude, previous.latitude]);
+    const from = { east: beforeEast, south: beforeSouth };
+    const distance = Math.hypot(east - beforeEast, south - beforeSouth);
+    return canBlendSl1(previous, vehicle, distance, animateFromMs) ? { target, from } : { target };
+  }, [animateFromMs, previous, project, reduced, vehicle]);
+  const stale = now - vehicle.observedAtMs >= TRANSIT_FRESH_MS;
+  useFrame(() => {
+    if (!mesh.current) return;
+    const time = Date.now();
+    mesh.current.visible = time - vehicle.observedAtMs < TRANSIT_EXPIRES_MS;
+    if (!motion.from) return;
+    const elapsed = time - animateFromMs;
+    const point = elapsed < TRANSIT_BLEND_MS ? blendTransitPoint(motion.from, motion.target, elapsed) : motion.target;
+    mesh.current.position.set(point.east, 1.1, point.south);
+  });
+  const { east, south } = motion.target;
+  return <mesh ref={mesh} geometry={vehicle.route === '741' ? bus : train} position={[east, 1.1, south]}
+    rotation-y={-(vehicle.bearing ?? 0) * Math.PI / 180} scale={2.2}>
+    <meshLambertMaterial vertexColors color={stale ? '#7b8a91' : '#ffffff'} />
+  </mesh>;
+}
+
+export function Transit({ origin, vehicles, previous, now, animateFromMs, reduced }: {
+  origin: LonLat; vehicles: TransitVehicle[]; previous: ReadonlyMap<string, TransitVehicle>;
+  now: number; animateFromMs: number; reduced: boolean;
+}) {
   const project = useMemo(() => localFrame(origin), [origin]);
   return <group>
-    {vehicles.map(vehicle => {
-      const [east, , south] = project([vehicle.longitude, vehicle.latitude]);
-      const stale = now - vehicle.observedAtMs >= TRANSIT_FRESH_MS;
-      return <mesh key={vehicle.id} geometry={vehicle.route === '741' ? bus : train} position={[east, 1.1, south]}
-        rotation-y={-(vehicle.bearing ?? 0) * Math.PI / 180} scale={2.2}>
-        <meshLambertMaterial vertexColors color={stale ? '#7b8a91' : '#ffffff'} />
-      </mesh>;
-    })}
+    {vehicles.map(vehicle => <Vehicle key={vehicle.id} vehicle={vehicle} previous={previous.get(vehicle.id)}
+      project={project} now={now} animateFromMs={animateFromMs} reduced={reduced} />)}
   </group>;
 }
