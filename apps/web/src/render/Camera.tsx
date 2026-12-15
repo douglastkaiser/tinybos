@@ -69,7 +69,7 @@ export function MapCamera({ focus, animal, airport, command, orbit, reduced, dri
       if (!initial.current || action === 'home' || action === 'north') {
         target.set(...project(airport.home.focus));
         target.y = 0;
-        if (!initial.current && focus) target.set(...pose(focus,0,reduced?0:Date.now()/1000).position);
+        if (!initial.current && focus) target.set(...pose(focus, 0, reduced ? 0 : clock.elapsedTime).position);
         const azimuth = action === 'north' ? 0 : airport.home.azimuth;
         position.copy(target).add(new Vector3(5100*Math.sin(azimuth), 4100, 5100*Math.cos(azimuth)));
         zoom = !initial.current && focus ? 12 : 1;
@@ -102,7 +102,9 @@ export function MapCamera({ focus, animal, airport, command, orbit, reduced, dri
         anim.current = null;
       }
     } else if (following) {
-      const subject = animal ? pose(animal,0,reduced?0:Date.now()/1000) : provider.sample(following, simulationTime(clock.elapsedTime, reduced));
+      const subject = animal
+        ? pose(animal, 0, reduced ? 0 : animal.featured ? clock.elapsedTime : Date.now() / 1000)
+        : provider.sample(following, simulationTime(clock.elapsedTime, reduced));
       if (subject) {
         const [x, y, z] = subject.position;
         const shift = followShift.current.set(x, animal ? Math.max(-5.3,y) : Math.max(0, y - 5), z);

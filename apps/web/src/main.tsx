@@ -40,7 +40,7 @@ const query = new URLSearchParams(location.search);
 const debug = query.get('debug') === '1';
 const configuredTransit = import.meta.env.VITE_TRANSIT_MODE;
 const transitSource = configuredTransit === 'mbta' || configuredTransit === 'fixture' ? configuredTransit : null;
-const review = import.meta.env.DEV || configuredMode === 'fixture';
+const review = import.meta.env.DEV || import.meta.env.VITE_HARBOR_REVIEW === '1' || configuredMode === 'fixture';
 const force = review ? query.get('nature') : null;
 const month = review ? Number(query.get('month')) : 0;
 const preset = Number.isInteger(month) && month >= 1 && month <= 12

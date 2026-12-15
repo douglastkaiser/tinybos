@@ -213,7 +213,7 @@ function random(seed: number) {
   x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
-export type Encounter = Site & { id: string; base: ScenePoint; count: number; phase: number };
+export type Encounter = Site & { id: string; base: ScenePoint; count: number; featured: boolean; phase: number };
 export function encounters(origin: LonLat, at: number, env: Environment, preview?: string | null) {
   const project = localFrame(origin),
     month = season(at);
@@ -234,6 +234,7 @@ export function encounters(origin: LonLat, at: number, env: Environment, preview
         id: 'nature-' + index,
         base: project(site.center),
         count: min + Math.floor(random(seed + 31) * (max - min + 1)),
+        featured: preview === site.kind,
         phase: preview === site.kind ? 0.2 : random(seed + 59) * Math.PI * 2,
       },
     ];

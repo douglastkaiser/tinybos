@@ -22,7 +22,7 @@ Marine mammals are federally protected. The model exaggerates scale and compress
 
 ### Reproduction
 
-In Vite development or the GitHub Actions fixture build only, use `?month=4&nature=right` for a centered encounter. Months 1–12 select the 15th at 17 UTC. Other keys are gull, goose, eider, cormorant, seal, gray, porpoise, humpback and sail. Use reduced motion for a repeatable surfaced pose. Use all or off for the paired benchmark. The regular Pages build ignores these controls.
+In the protected PR preview, Vite development or the GitHub Actions fixture build, use `?month=4&nature=right` for a centered encounter. Months 1–12 select the 15th at 17 UTC. Other keys are gull, goose, eider, cormorant, seal, gray, porpoise, humpback and sail. Use reduced motion for a repeatable surfaced pose. Use all or off for the paired benchmark. The production Pages build ignores these controls.
 
 The simulation interpolates between midmonth weights in Boston civil time. Staggered site rolls and absolute time keep visits stable across refreshes. Sunlight, haze and wind modify visibility, particularly for the seasonal sailing loop. Neither haze nor darkness implies that animals leave the bay. Mapped land clearance includes the outermost formation member. Offshore routes outside the detailed map are fixed open-water locations.
 

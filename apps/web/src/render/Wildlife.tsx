@@ -174,7 +174,7 @@ export function Wildlife({
     }),
     [],
   );
-  useFrame(({ camera, size }) => {
+  useFrame(({ camera, size, clock }) => {
     const batch = mesh.current;
     if (!batch) return;
     const { root, limb, matrix, rgb, frustum, bounds } = scratch;
@@ -199,7 +199,7 @@ export function Wildlife({
       if (!portrait && !frustum.intersectsSphere(bounds)) continue;
       const whale = group.kind === 'right' || group.kind === 'humpback';
       for (let i = 0; i < (portrait ? 1 : group.count); i++) {
-        const p = pose(group, i, seconds);
+        const p = pose(group, i, group.featured && !reduced ? clock.elapsedTime : seconds);
         if (!portrait && p.dive === 1) continue;
         root.position.set(...p.position);
         root.rotation.y = p.heading;
