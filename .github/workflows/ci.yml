@@ -32,12 +32,21 @@ jobs:
       - run: pnpm test
       - run: pnpm build
         env:
+          VITE_HARBOR_REVIEW: ${{ github.event_name == 'pull_request' && '1' || '' }}
           VITE_WEATHER_ENABLED: ${{ github.ref == 'refs/heads/main' && vars.TINYBOS_WEATHER_ENABLED || '' }}
           VITE_TRANSIT_MODE: ${{ github.ref == 'refs/heads/main' && vars.TINYBOS_TRANSIT_MODE || '' }}
           VITE_AIRCRAFT_MODE: ${{ github.ref == 'refs/heads/main' && vars.TINYBOS_AIRCRAFT_MODE || '' }}
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm test:browser
       - run: pnpm test:replay
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: living-harbor-review
+          path: |
+            test-results/harbor.replay-*/**/*-harbor.png
+            test-results/harbor.replay-*/**/budget.json
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -88,3 +97,27 @@ jobs:
         env:
           DEPLOYMENT_URL: ${{ steps.pages.outputs.deployment-url }}
         run: printf '[Open TinyBOS deployment](%s)\n' "$DEPLOYMENT_URL" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check preview build and Access boundary
+        if: github.event_name == 'pull_request'
+        env:
+          DEPLOYMENT_URL: ${{ steps.pages.outputs.deployment-url }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { setTimeout as delay } from 'node:timers/promises';
+          const version = JSON.parse(readFileSync('dist/version.json', 'utf8'));
+          if (version.commit !== process.env.GITHUB_SHA) throw Error('Unexpected preview artifact');
+          const url = new URL('/version.json', process.env.DEPLOYMENT_URL);
+          for (let attempt = 0; attempt < 6; attempt++) {
+            const response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(8000) }).catch(() => null);
+            const redirect = response?.headers.get('location');
+            if (redirect && new URL(redirect, url).hostname.endsWith('.cloudflareaccess.com')) {
+              console.log('Verified artifact SHA and preview login redirect. Content requires Cloudflare Access.');
+              process.exit(0);
+            }
+            if (response?.ok && (await response.json()).commit === version.commit) process.exit(0);
+            await delay(5000);
+          }
+          throw Error('Could not verify preview deployment');
+          JS

@@ -1,3 +1,4 @@
+import { pose, type Encounter } from '../world/ecology';
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { MOUSE, TOUCH, OrthographicCamera, Vector3, MathUtils } from 'three';
@@ -8,9 +9,9 @@ import type { Airport } from '../geo/airport';
 import type { CameraCommand } from '../world/camera';
 import { simulationTime } from '../world/time';
 
-export function MapCamera({ airport, command, orbit, reduced, drift, following, provider, interrupt, compass }: {
+export function MapCamera({ focus, animal, airport, command, orbit, reduced, drift, following, provider, interrupt, compass }: {
   airport: Airport; command: CameraCommand; orbit: boolean; reduced: boolean; drift: boolean;
-  following: string; provider: SceneTraffic; interrupt: () => void;
+  focus?: Encounter; animal?: Encounter; following: string; provider: SceneTraffic; interrupt: () => void;
   compass: { current: HTMLSpanElement | null };
 }) {
   const { camera, gl, size, invalidate } = useThree();
@@ -68,9 +69,10 @@ export function MapCamera({ airport, command, orbit, reduced, drift, following, 
       if (!initial.current || action === 'home' || action === 'north') {
         target.set(...project(airport.home.focus));
         target.y = 0;
+        if (!initial.current && focus) target.set(...pose(focus, 0, reduced ? 0 : clock.elapsedTime).position);
         const azimuth = action === 'north' ? 0 : airport.home.azimuth;
         position.copy(target).add(new Vector3(5100*Math.sin(azimuth), 4100, 5100*Math.cos(azimuth)));
-        zoom = 1;
+        zoom = !initial.current && focus ? 12 : 1;
       } else if (action === 'in' || action === 'out') {
         zoom = MathUtils.clamp((anim.current?.zoom ?? zoom) * (action === 'in' ? 1.55 : 1/1.55), .65, 12);
       } else {
@@ -100,11 +102,19 @@ export function MapCamera({ airport, command, orbit, reduced, drift, following, 
         anim.current = null;
       }
     } else if (following) {
-      const aircraft = provider.sample(following, simulationTime(clock.elapsedTime, reduced));
-      if (aircraft) {
-        const [x, y, z] = aircraft.position;
-        const shift = followShift.current.set(x, Math.max(0, y - 5), z).sub(control.target)
-          .multiplyScalar(reduced ? 1 : 1 - Math.exp(-4.8 * Math.min(delta, .05)));
+      const subject = animal
+        ? pose(animal, 0, reduced ? 0 : animal.featured ? clock.elapsedTime : Date.now() / 1000)
+        : provider.sample(following, simulationTime(clock.elapsedTime, reduced));
+      if (subject) {
+        const [x, y, z] = subject.position;
+        const shift = followShift.current.set(x, animal ? Math.max(-5.3,y) : Math.max(0, y - 5), z);
+        // Keep the subject above the bottom sheet on portrait phones.
+        if (animal && size.width < 601 && size.height > size.width) {
+          const offset = (ortho.top - ortho.bottom) * .21 / ortho.zoom / Math.cos(control.getPolarAngle());
+          shift.x += Math.sin(control.getAzimuthalAngle()) * offset;
+          shift.z += Math.cos(control.getAzimuthalAngle()) * offset;
+        }
+        shift.sub(control.target).multiplyScalar(reduced ? 1 : 1 - Math.exp(-4.8 * Math.min(delta, .05)));
         control.target.add(shift); ortho.position.add(shift);
       }
     } else if (drift) {
