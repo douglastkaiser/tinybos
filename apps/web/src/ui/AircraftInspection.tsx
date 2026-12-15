@@ -8,7 +8,7 @@ import { aircraftName, type AircraftEntry } from '../traffic/identity';
 import type { DemoSample } from '../providers/demo';
 import { Icon } from './Icon';
 
-class ThumbnailBoundary extends Component<{children: ReactNode}, { failed: boolean }> {
+export class ThumbnailBoundary extends Component<{children: ReactNode}, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() { return this.state.failed ? null : this.props.children; }
@@ -99,9 +99,15 @@ export function AircraftInspection({ aircraft, observation, sample, now, paint, 
       {observation.method !== 'synthetic' && observation.method !== 'unknown' ? ' · ' + observation.method.toUpperCase() : ''}
       {observation.altitude ? ' · ' + (observation.altitude.reference === 'barometric' ? 'Barometric' : 'Geometric') : ''}
     </small>}
-    <div className="aircraft-actions">
+    <InspectionActions {...{mapReady,following,onFollow,onOverview}} />
+  </aside>;
+}
+
+export function InspectionActions({mapReady=true,following,onFollow,onOverview}:{
+ mapReady?:boolean;following:boolean;onFollow:()=>void;onOverview:()=>void;
+}) {
+ return <div className="aircraft-actions">
       <button type="button" disabled={!mapReady} onClick={onFollow}>{following ? 'Stop following' : 'Follow'}</button>
       <button type="button" disabled={!mapReady} onClick={onOverview}><Icon name="home" />Overview</button>
-    </div>
-  </aside>;
+    </div>;
 }

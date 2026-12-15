@@ -27,6 +27,9 @@ import { WeatherReadout } from './ui/WeatherReadout';
 import { Diagnostics } from './ui/Diagnostics';
 import { RadioDock } from './radio/RadioDock';
 import { syntheticRadio } from './radio/synthetic';
+import { Wildlife } from './render/Wildlife';
+import { encounters } from './world/ecology';
+import { NatureInspection } from './ui/NatureInspection';
 import './style.css';
 
 const configuredMode = import.meta.env.VITE_AIRCRAFT_MODE;
@@ -37,7 +40,12 @@ const query = new URLSearchParams(location.search);
 const debug = query.get('debug') === '1';
 const configuredTransit = import.meta.env.VITE_TRANSIT_MODE;
 const transitSource = configuredTransit === 'mbta' || configuredTransit === 'fixture' ? configuredTransit : null;
-const preset = environmentPreset(query.get('environment'));
+const review = import.meta.env.DEV || configuredMode === 'fixture';
+const force = review ? query.get('nature') : null;
+const month = review ? Number(query.get('month')) : 0;
+const preset = Number.isInteger(month) && month >= 1 && month <= 12
+  ? {at:Date.UTC(2026,month-1,15,17),weather:null}
+  : environmentPreset(query.get('environment'));
 const radio = import.meta.env.VITE_RADIO_TEST === '1' && query.get('radio') === 'test' ? syntheticRadio : undefined;
 
 const aircraftCredits = [
@@ -96,6 +104,9 @@ function App() {
   const environmentClock = preset?.at ?? clock;
   const weather = preset ? preset.weather : metar.observation;
   const environment = environmentAt(environmentClock, weather);
+  const wildlife = encounters(airport.origin,environmentClock,environment,force);
+  const animal = wildlife.find(group => group.id===selected);
+  const focus = wildlife.find(group => group.kind===force);
   const experience = useRef<HTMLElement>(null);
   const enteredFullscreen = useRef(false);
   const map = useRef<HTMLDivElement>(null);
@@ -120,11 +131,11 @@ function App() {
     : feed.health === 'ready' ? 'Live' : feed.health === 'delayed' ? 'Delayed' : 'Unavailable';
 
   useEffect(() => {
-    if (selected && !selectedId) {
+    if (selected && !selectedId && !animal) {
       select('');
       follow('');
     }
-  }, [selected, selectedId]);
+  }, [selected, selectedId, animal]);
   const [low] = useState(() => {
     const quality = query.get('quality');
     return quality === 'low' || (quality !== 'standard' && matchMedia('(max-width: 600px)').matches);
@@ -233,8 +244,9 @@ function App() {
             {transit.samples && transit.vehicles.length > 0 && <Transit origin={airport.origin} vehicles={transit.vehicles}
               previous={transit.samples.previous} animateFromMs={transit.samples.animateFromMs} now={transit.now} reduced={reduced} />}
             <Ferry origin={airport.origin} daylight={environment.daylight} reduced={reduced} />
-            <MapCamera airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
-              following={selectedId ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
+            <MapCamera focus={focus} animal={animal} airport={airport} command={sequence} orbit={orbit} reduced={reduced} drift={ambient && drift && !reduced}
+              following={selectedId || animal ? following : ''} provider={demoMode ? demo : feed.engine} interrupt={interrupt} compass={compass} />
+            <Wildlife groups={wildlife} select={choose} reduced={reduced} low={low} ambient={ambient} />
             {demoMode ? <AircraftFleet provider={demo} select={choose} selected={selectedId} reduced={reduced} lamps={environment.lamps} onSample={onSample} />
               : <ObservedFleet provider={feed.engine} tracks={observedTracks} select={choose} selected={selectedId} />}
             <PlaceLabels airport={airport} elements={elements} provider={demoMode ? demo : feed.engine}
@@ -321,6 +333,9 @@ function App() {
       if (!radioOpen) choose('');
       setRadioOpen(!radioOpen);
     }} />
+    {animal && !ambient && <NatureInspection group={animal} following={following===selected}
+      onFollow={() => { setDrift(false); follow(following ? '' : selected); }}
+      onOverview={() => move('home')} onClose={() => choose('')} />}
     {aircraft && !ambient && <AircraftInspection aircraft={aircraft} observation={observation}
       sample={demoMode ? (demoSample?.id === selectedId ? demoSample.sample : demo.sample(selectedId, 21)) : undefined}
       now={feed.now} paint={demo.profile(selectedId)?.paint ?? 'neutral'} following={following === selectedId}
@@ -331,7 +346,7 @@ function App() {
     {credits && <aside className="credits">
       <strong>About this model</strong>
       <p>Build <code title={buildCommit}>{buildCommit.slice(0, 12)}</code></p>
-      <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. The harbor ferry is decorative. For exploration only.</p>
+      <p>Interactive prototype. {trafficMode !== 'live' && 'Aircraft are simulated. '}Bridges, apron markings, equipment and built details are illustrative. Wildlife and decorative vessels are simulated. For exploration only.</p>
       {transitSource && <label><input type="checkbox" checked={showTransit}
         onChange={event => setShowTransit(event.target.checked)} /> {transitSource === 'fixture' ? 'Demo transportation' : 'MBTA SL1 vehicles'}</label>}
       {showTransit && transitSource && <p>{!transit.available ? 'Transportation unavailable'

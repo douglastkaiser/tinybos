@@ -835,3 +835,7 @@ button:disabled { cursor:default; opacity:.45; }
   .rail button+button { border-top:0; border-left:1px solid #fff2; }
   .aircraft-preview { height:64px; }
 }
+
+.nature > p { line-height:1.4; margin:7px 0; }
+.nature > small { display:block; color:#c2d5dc; margin:9px 0; }
+.nature a { color:var(--gold); }
